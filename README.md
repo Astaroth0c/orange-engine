@@ -4,7 +4,7 @@ Motor + editor de jogos 2D nativo (luta e plataforma) para Windows e Linux, em C
 
 ## Status
 
-Fases 1-8 completas (fundacao, RHI, UI, assets, editor, animacao, fisica, audio, updater). Super Background (orange_fx): camada fullscreen animada com super freeze e triggers no playtest, painel no editor e persistencia JSON.
+Fases 1-9 completas. Special Triggers: cada personagem (entity) tem SpecialMove proprio (clip do golpe, triggerTime, clip de fundo, freeze) com gatilho automatico no playtest quando a animacao especial alcanca o tempo de disparo; painel Personagem por entidade e persistencia no JSON.
 
 ## Build
 

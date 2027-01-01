@@ -335,6 +335,98 @@ bool runAudioPipeline() {
     return ok;
 }
 
+bool runSpecialPipeline(orange::render::IRenderBackend* backend, orange::ui::UI& ui,
+                        GLFWwindow* window) {
+    using namespace orange::assets;
+
+    Image img;
+    img.width = 64;
+    img.height = 32;
+    img.rgba.assign(64 * 32 * 4, 0);
+    for (int i = 0; i < 64 * 32; ++i) {
+        img.rgba[i * 4 + 1] = 200;
+        img.rgba[i * 4 + 3] = 255;
+    }
+    const std::string imgPath = "smoke_special_asset.png";
+    const std::string projectPath = "smoke_special_project.orangeproject";
+    if (!savePNG(imgPath, img)) return false;
+
+    bool ok = false;
+    {
+        orange::editor::Editor editor(backend, &ui);
+        if (editor.importAsset(imgPath) && !editor.assets().empty()) {
+            const std::string assetName = editor.assets().back().name;
+            orange::animation::AnimationClip specialClip;
+            specialClip.name = "special_anim";
+            specialClip.loop = true;
+            specialClip.frames.push_back(orange::animation::AnimFrame{assetName, 0, 0, 32, 32, 0.1f});
+            specialClip.frames.push_back(orange::animation::AnimFrame{assetName, 32, 0, 32, 32, 0.1f});
+            editor.addAnimation(specialClip);
+            orange::animation::AnimationClip bgClip;
+            bgClip.name = "bg";
+            bgClip.loop = true;
+            bgClip.frames.push_back(orange::animation::AnimFrame{assetName, 0, 0, 32, 32, 0.1f});
+            bgClip.frames.push_back(orange::animation::AnimFrame{assetName, 32, 0, 32, 32, 0.1f});
+            editor.addAnimation(bgClip);
+
+            editor.spawnEntity(assetName, 640.0f, 100.0f);
+            orange::editor::Entity& e = editor.entities()[0];
+            e.animation = "special_anim";
+            e.special.animation = "special_anim";
+            e.special.triggerTime = 0.15f;
+            e.special.backgroundClip = "bg";
+            e.special.freezeDuration = 0.2f;
+
+            editor.spawnEntity(assetName, 900.0f, 100.0f);
+            orange::editor::Entity& e2 = editor.entities()[1];
+            e2.animation = "";
+            e2.special.animation = "special_anim";
+            e2.special.triggerTime = 0.05f;
+            e2.special.backgroundClip = "bg";
+            e2.special.freezeDuration = 1.0f;
+
+            editor.startPlaytest(1280, 720);
+            backend->beginFrame({});
+            backend->beginOverlay(1280, 720);
+            editor.renderScene(1280, 720, 0.1f);
+            ok = !editor.fx().backgroundActive();
+            editor.renderScene(1280, 720, 0.1f);
+            ok = ok && editor.fx().backgroundActive() && editor.fx().freezeActive();
+            ok = ok && editor.fx().clipName() == "bg" && editor.fx().freezeDuration() == 0.2f;
+
+            const float yBefore = editor.entities()[0].y;
+            editor.updatePlaytest(0.1f, 0.0f, false);
+            ok = ok && editor.entities()[0].y == yBefore;
+            editor.updatePlaytest(0.15f, 0.0f, false);
+            ok = ok && !editor.fx().freezeActive();
+            backend->endFrame(window);
+
+            if (ok && editor.saveProject(projectPath)) {
+                orange::editor::Editor loaded(backend, &ui);
+                if (loaded.loadProject(projectPath)) {
+                    ok = loaded.entities().size() == 2 &&
+                         loaded.entities()[0].special.animation == "special_anim" &&
+                         loaded.entities()[0].special.triggerTime == 0.15f &&
+                         loaded.entities()[0].special.backgroundClip == "bg" &&
+                         loaded.entities()[0].special.freezeDuration == 0.2f &&
+                         loaded.entities()[1].special.freezeDuration == 1.0f;
+                } else {
+                    ok = false;
+                }
+            } else {
+                ok = false;
+            }
+        }
+    }
+
+    std::remove(imgPath.c_str());
+    std::remove(projectPath.c_str());
+    std::remove((projectPath + ".bak").c_str());
+    orange::log(ok ? orange::LogLevel::Info : orange::LogLevel::Error,
+                ok ? "Special pipeline OK" : "Special pipeline FAILED");
+    return ok;
+}
+
 bool runFxPipeline(orange::render::IRenderBackend* backend, orange::ui::UI& ui,
                    GLFWwindow* window) {
     using namespace orange::assets;
@@ -534,7 +626,7 @@ bool runPhysicsPipeline(orange::render::IRenderBackend* backend, orange::ui::UI&
 int main(int argc, char** argv) {
     const bool smokeTest = argc > 1 && std::strcmp(argv[1], "--smoke-test") == 0;
 
-    orange::log(orange::LogLevel::Info, "Orange Engine 0.10.0 (Super BG)");
+    orange::log(orange::LogLevel::Info, "Orange Engine 0.11.0 (Special Triggers)");
 
     if (glfwInit() != GLFW_TRUE) {
         orange::log(orange::LogLevel::Error, "Failed to initialize glfw");
@@ -612,7 +704,8 @@ int main(int argc, char** argv) {
             const bool audioOk = runAudioPipeline();
             const bool updaterOk = runUpdaterPipeline();
             const bool fxOk = runFxPipeline(backend, ui, window);
-            const bool ok = assetsOk && editorOk && animationOk && physicsOk && audioOk && updaterOk && fxOk && !backend->hasError();
+            const bool specialOk = runSpecialPipeline(backend, ui, window);
+            const bool ok = assetsOk && editorOk && animationOk && physicsOk && audioOk && updaterOk && fxOk && specialOk && !backend->hasError();
             orange::log(ok ? orange::LogLevel::Info : orange::LogLevel::Error,
                         ok ? "SMOKE TEST OK" : "SMOKE TEST FAILED");
             exitCode = ok ? 0 : 1;

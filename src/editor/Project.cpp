@@ -17,7 +17,11 @@ bool saveProjectFile(const std::string& path, const ProjectData& data, std::stri
     for (const ProjectData::EntityRecord& e : data.entities) {
         j["entities"].push_back({{"asset", e.asset}, {"x", e.x}, {"y", e.y},
                                  {"rotation", e.rotation}, {"scale", e.scale},
-                                 {"animation", e.animation}});
+                                 {"animation", e.animation},
+                                 {"special", {{"animation", e.special.animation},
+                                              {"triggerTime", e.special.triggerTime},
+                                              {"backgroundClip", e.special.backgroundClip},
+                                              {"freezeDuration", e.special.freezeDuration}}}});
     }
     for (const orange::animation::AnimationClip& clip : data.animations) {
         nlohmann::json frames = nlohmann::json::array();
@@ -53,11 +57,19 @@ bool loadProjectFile(const std::string& path, ProjectData& out, std::string& err
                 a["name"].get<std::string>(), a["path"].get<std::string>()});
         }
         for (const auto& e : j["entities"]) {
-            out.entities.push_back(ProjectData::EntityRecord{
+            ProjectData::EntityRecord record{
                 e["asset"].get<std::string>(),
                 e["x"].get<float>(), e["y"].get<float>(),
                 e["rotation"].get<float>(), e["scale"].get<float>(),
-                e.value("animation", std::string())});
+                e.value("animation", std::string())};
+            if (e.contains("special")) {
+                const auto& s = e["special"];
+                record.special.animation = s["animation"].get<std::string>();
+                record.special.triggerTime = s["triggerTime"].get<float>();
+                record.special.backgroundClip = s["backgroundClip"].get<std::string>();
+                record.special.freezeDuration = s["freezeDuration"].get<float>();
+            }
+            out.entities.push_back(record);
         }
         for (const auto& clip : j["animations"]) {
             orange::animation::AnimationClip animation;
