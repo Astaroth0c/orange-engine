@@ -1,5 +1,7 @@
 #pragma once
 
+#include "animation/Animation.hpp"
+
 #include <string>
 #include <vector>
 
@@ -16,9 +18,11 @@ struct ProjectData {
         float y = 0.0f;
         float rotation = 0.0f;
         float scale = 1.0f;
+        std::string animation;
     };
     std::vector<AssetRecord> assets;
     std::vector<EntityRecord> entities;
+    std::vector<orange::animation::AnimationClip> animations;
 };
 
 bool saveProjectFile(const std::string& path, const ProjectData& data, std::string& error);

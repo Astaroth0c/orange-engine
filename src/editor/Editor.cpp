@@ -9,6 +9,7 @@ namespace {
 const orange::render::Color panelBg{0.13f, 0.14f, 0.17f, 1.0f};
 const orange::render::Color titleBg{0.20f, 0.22f, 0.28f, 1.0f};
 const orange::render::Color rowHover{0.25f, 0.27f, 0.33f, 1.0f};
+const orange::render::Color rowSelected{0.35f, 0.25f, 0.10f, 1.0f};
 const orange::render::Color gridColor{0.18f, 0.19f, 0.23f, 1.0f};
 const orange::render::Color selectionColor{1.0f, 0.8f, 0.2f, 1.0f};
 }
@@ -28,13 +29,22 @@ AssetEntry* Editor::findAsset(const std::string& name) {
     return nullptr;
 }
 
+orange::animation::AnimationClip* Editor::findClip(const std::string& name) {
+    for (orange::animation::AnimationClip& clip : animations_) {
+        if (clip.name == name) return &clip;
+    }
+    return nullptr;
+}
+
 void Editor::clearAll() {
     for (AssetEntry& asset : assets_) {
         if (asset.texture != 0) backend_->destroyTexture(asset.texture);
     }
     assets_.clear();
     entities_.clear();
+    animations_.clear();
     selected_ = -1;
+    selectedClip_ = -1;
 }
 
 bool Editor::importAsset(const std::string& filePath) {
@@ -68,15 +78,46 @@ bool Editor::importAsset(const std::string& filePath) {
 }
 
 void Editor::spawnEntity(const std::string& asset, float x, float y) {
-    entities_.push_back(Entity{asset, x, y, 0.0f, 1.0f});
+    entities_.push_back(Entity{asset, x, y, 0.0f, 1.0f, "", 0.0f});
+}
+
+void Editor::addAnimation(const orange::animation::AnimationClip& clip) {
+    animations_.push_back(clip);
+    selectedClip_ = (int)animations_.size() - 1;
+}
+
+void Editor::createClipFromAsset() {
+    AssetEntry* asset = findAsset(selectedAsset_);
+    if (asset == nullptr) {
+        statusMessage_ = "Selecione um asset no browser";
+        return;
+    }
+    const int cols = asset->width / 32;
+    const int rows = asset->height / 32;
+    if (cols < 1 || rows < 1) {
+        statusMessage_ = "Asset menor que 32x32";
+        return;
+    }
+    orange::animation::AnimationClip clip;
+    clip.name = asset->name + "_anim";
+    clip.loop = true;
+    for (int row = 0; row < rows; ++row) {
+        for (int col = 0; col < cols; ++col) {
+            clip.frames.push_back(orange::animation::AnimFrame{
+                asset->name, col * 32, row * 32, 32, 32, 0.1f});
+        }
+    }
+    addAnimation(clip);
+    statusMessage_ = "Clip criado: " + clip.name;
 }
 
 bool Editor::saveProject(const std::string& path) {
     ProjectData data;
     for (const AssetEntry& a : assets_) data.assets.push_back(ProjectData::AssetRecord{a.name, a.path});
     for (const Entity& e : entities_) {
-        data.entities.push_back(ProjectData::EntityRecord{e.asset, e.x, e.y, e.rotation, e.scale});
+        data.entities.push_back(ProjectData::EntityRecord{e.asset, e.x, e.y, e.rotation, e.scale, e.animation});
     }
+    data.animations = animations_;
     std::string error;
     if (!saveProjectFile(path, data, error)) {
         statusMessage_ = error;
@@ -98,12 +139,16 @@ bool Editor::loadProject(const std::string& path) {
     for (const ProjectData::AssetRecord& a : data.assets) {
         if (importAsset(a.path)) assets_.back().name = a.name;
     }
+    for (const orange::animation::AnimationClip& clip : data.animations) {
+        animations_.push_back(clip);
+    }
     for (const ProjectData::EntityRecord& e : data.entities) {
         if (findAsset(e.asset) == nullptr) continue;
         spawnEntity(e.asset, e.x, e.y);
         Entity& entity = entities_.back();
         entity.rotation = e.rotation;
         entity.scale = e.scale;
+        entity.animation = e.animation;
     }
     projectPath_ = path;
     statusMessage_ = "Projeto carregado: " + path;
@@ -141,16 +186,36 @@ void Editor::onAction(EditorAction action) {
     }
 }
 
-void Editor::renderScene(int width, int height) {
+void Editor::drawEntityFrame(AssetEntry* asset, const orange::animation::AnimFrame& frame,
+                             const Entity& entity) {
+    const float u0 = (float)frame.srcX / (float)asset->width;
+    const float v0 = (float)frame.srcY / (float)asset->height;
+    const float u1 = (float)(frame.srcX + frame.srcW) / (float)asset->width;
+    const float v1 = (float)(frame.srcY + frame.srcH) / (float)asset->height;
+    backend_->drawTexturedRectRotated(asset->texture, entity.x, entity.y,
+                                      frame.srcW * entity.scale, frame.srcH * entity.scale,
+                                      entity.rotation, u0, v0, u1, v1);
+}
+
+void Editor::renderScene(int width, int height, float dt) {
     for (int x = 0; x < width; x += 32) {
         backend_->drawRect((float)x, 0.0f, 1.0f, (float)height, gridColor);
     }
     for (int y = 0; y < height; y += 32) {
         backend_->drawRect(0.0f, (float)y, (float)width, 1.0f, gridColor);
     }
-    for (const Entity& e : entities_) {
+    for (Entity& e : entities_) {
         AssetEntry* asset = findAsset(e.asset);
         if (asset == nullptr) continue;
+        if (!e.animation.empty()) {
+            orange::animation::AnimationClip* clip = findClip(e.animation);
+            if (clip != nullptr && !clip->frames.empty()) {
+                e.animTime += dt;
+                const int index = orange::animation::sampleClip(*clip, e.animTime);
+                if (index >= 0) drawEntityFrame(asset, clip->frames[index], e);
+                continue;
+            }
+        }
         backend_->drawTexturedRectRotated(asset->texture, e.x, e.y,
                                           asset->width * e.scale, asset->height * e.scale,
                                           e.rotation, 0.0f, 0.0f, 1.0f, 1.0f);
@@ -169,6 +234,9 @@ void Editor::renderScene(int width, int height) {
             backend_->drawRect(x0 + w, y0 - 2.0f, 2.0f, h + 4.0f, selectionColor);
         }
     }
+    if (previewPlaying_ && selectedClip_ >= 0 && selectedClip_ < (int)animations_.size()) {
+        previewTime_ += dt;
+    }
 }
 
 void Editor::buildUI(const orange::ui::MouseState& mouse, int width, int height) {
@@ -183,8 +251,10 @@ void Editor::buildUI(const orange::ui::MouseState& mouse, int width, int height)
         const orange::ui::Rect row{browserRect_.x + 8.0f, rowY, browserRect_.w - 16.0f, 22.0f};
         const bool hover = orange::ui::contains(row, mouse.x, mouse.y);
         if (hover) ui_->rectangle(row.x, row.y, row.w, row.h, rowHover);
+        if (asset.name == selectedAsset_) ui_->rectangle(row.x, row.y, row.w, row.h, rowSelected);
         ui_->text(row.x + 4.0f, row.y + 2.0f, asset.name, 0.5f);
         if (hover && mouse.leftPressed) {
+            selectedAsset_ = asset.name;
             draggingAsset_ = asset.name;
             draggingFromBrowser_ = true;
         }
@@ -195,11 +265,56 @@ void Editor::buildUI(const orange::ui::MouseState& mouse, int width, int height)
     }
     if (draggingFromBrowser_ && mouse.leftReleased) {
         if (!orange::ui::contains(browserRect_, mouse.x, mouse.y) &&
-            !orange::ui::contains(projectRect_, mouse.x, mouse.y)) {
+            !orange::ui::contains(projectRect_, mouse.x, mouse.y) &&
+            !orange::ui::contains(animationRect_, mouse.x, mouse.y)) {
             spawnEntity(draggingAsset_, mouse.x, mouse.y);
         }
         draggingFromBrowser_ = false;
         draggingAsset_.clear();
+    }
+
+    const orange::ui::Rect& ar = animationRect_;
+    ui_->rectangle(ar.x, ar.y, ar.w, ar.h, panelBg);
+    ui_->rectangle(ar.x, ar.y, ar.w, 24.0f, titleBg);
+    ui_->text(ar.x + 8.0f, ar.y + 2.0f, "Animacao", 0.6f);
+    if (ui_->button("newclip", "Novo clip (32px)", ar.x + 8.0f, ar.y + 32.0f, ar.w - 16.0f, 32.0f)) {
+        createClipFromAsset();
+    }
+    float clipY = ar.y + 72.0f;
+    for (int i = 0; i < (int)animations_.size(); ++i) {
+        const orange::ui::Rect row{ar.x + 8.0f, clipY, ar.w - 16.0f, 22.0f};
+        const bool hover = orange::ui::contains(row, mouse.x, mouse.y);
+        if (hover) ui_->rectangle(row.x, row.y, row.w, row.h, rowHover);
+        if (i == selectedClip_) ui_->rectangle(row.x, row.y, row.w, row.h, rowSelected);
+        ui_->text(row.x + 4.0f, row.y + 2.0f, animations_[i].name, 0.5f);
+        if (hover && mouse.leftPressed) selectedClip_ = i;
+        clipY += 26.0f;
+    }
+    if (ui_->button("animar", "Animar entidad.", ar.x + 8.0f, clipY + 6.0f, ar.w - 16.0f, 32.0f)) {
+        if (selected_ >= 0 && selected_ < (int)entities_.size() &&
+            selectedClip_ >= 0 && selectedClip_ < (int)animations_.size()) {
+            entities_[selected_].animation = animations_[selectedClip_].name;
+            statusMessage_ = "Animacao aplicada a entidad";
+        } else {
+            statusMessage_ = "Selecione entidad e clip";
+        }
+    }
+    if (selectedClip_ >= 0 && selectedClip_ < (int)animations_.size()) {
+        const orange::animation::AnimationClip& clip = animations_[selectedClip_];
+        const int index = orange::animation::sampleClip(clip, previewTime_);
+        if (index >= 0) {
+            AssetEntry* asset = findAsset(clip.frames[index].asset);
+            if (asset != nullptr) {
+                const orange::animation::AnimFrame& f = clip.frames[index];
+                const float u0 = (float)f.srcX / (float)asset->width;
+                const float v0 = (float)f.srcY / (float)asset->height;
+                const float u1 = (float)(f.srcX + f.srcW) / (float)asset->width;
+                const float v1 = (float)(f.srcY + f.srcH) / (float)asset->height;
+                backend_->drawTexturedRectRotated(asset->texture, ar.x + ar.w / 2.0f, ar.y + 230.0f,
+                                                  f.srcW * 2.0f, f.srcH * 2.0f, 0.0f,
+                                                  u0, v0, u1, v1);
+            }
+        }
     }
 
     ui_->rectangle(projectRect_.x, projectRect_.y, projectRect_.w, projectRect_.h, panelBg);
@@ -217,7 +332,8 @@ void Editor::buildUI(const orange::ui::MouseState& mouse, int width, int height)
     ui_->text(projectRect_.x + 8.0f, projectRect_.y + 136.0f, "Arraste arquivos p/ importar", 0.5f);
 
     const bool overPanels = orange::ui::contains(browserRect_, mouse.x, mouse.y) ||
-                            orange::ui::contains(projectRect_, mouse.x, mouse.y);
+                            orange::ui::contains(projectRect_, mouse.x, mouse.y) ||
+                            orange::ui::contains(animationRect_, mouse.x, mouse.y);
     if (mouse.leftPressed && !overPanels && !draggingFromBrowser_) {
         selected_ = -1;
         for (int i = (int)entities_.size() - 1; i >= 0; --i) {
