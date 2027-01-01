@@ -3,6 +3,8 @@
 #include "assets/Image.hpp"
 #include "editor/Project.hpp"
 
+#include <algorithm>
+
 namespace orange::editor {
 
 namespace {
@@ -12,6 +14,7 @@ const orange::render::Color rowHover{0.25f, 0.27f, 0.33f, 1.0f};
 const orange::render::Color rowSelected{0.35f, 0.25f, 0.10f, 1.0f};
 const orange::render::Color gridColor{0.18f, 0.19f, 0.23f, 1.0f};
 const orange::render::Color selectionColor{1.0f, 0.8f, 0.2f, 1.0f};
+const orange::render::Color groundColor{0.30f, 0.32f, 0.36f, 1.0f};
 }
 
 Editor::Editor(orange::render::IRenderBackend* backend, orange::ui::UI* ui)
@@ -19,6 +22,7 @@ Editor::Editor(orange::render::IRenderBackend* backend, orange::ui::UI* ui)
 }
 
 Editor::~Editor() {
+    stopPlaytest();
     clearAll();
 }
 
@@ -204,6 +208,9 @@ void Editor::renderScene(int width, int height, float dt) {
     for (int y = 0; y < height; y += 32) {
         backend_->drawRect(0.0f, (float)y, (float)width, 1.0f, gridColor);
     }
+    if (playMode_) {
+        backend_->drawRect(groundRect_.x, groundRect_.y, groundRect_.w, groundRect_.h, groundColor);
+    }
     for (Entity& e : entities_) {
         AssetEntry* asset = findAsset(e.asset);
         if (asset == nullptr) continue;
@@ -240,8 +247,6 @@ void Editor::renderScene(int width, int height, float dt) {
 }
 
 void Editor::buildUI(const orange::ui::MouseState& mouse, int width, int height) {
-    (void)width;
-    (void)height;
 
     ui_->rectangle(browserRect_.x, browserRect_.y, browserRect_.w, browserRect_.h, panelBg);
     ui_->rectangle(browserRect_.x, browserRect_.y, browserRect_.w, 24.0f, titleBg);
@@ -326,15 +331,23 @@ void Editor::buildUI(const orange::ui::MouseState& mouse, int width, int height)
     if (ui_->button("open", "Abrir", projectRect_.x + 120.0f, projectRect_.y + 32.0f, 104.0f, 32.0f)) {
         loadProject(projectPath_);
     }
-    ui_->text(projectRect_.x + 8.0f, projectRect_.y + 74.0f, statusMessage_, 0.5f);
-    ui_->text(projectRect_.x + 8.0f, projectRect_.y + 96.0f, "Del remove | R/F rotaciona", 0.5f);
-    ui_->text(projectRect_.x + 8.0f, projectRect_.y + 116.0f, "E/Q escala | arraste assets", 0.5f);
-    ui_->text(projectRect_.x + 8.0f, projectRect_.y + 136.0f, "Arraste arquivos p/ importar", 0.5f);
+    if (ui_->button(playMode_ ? "stop" : "play", playMode_ ? "Stop" : "Playtest",
+                    projectRect_.x + 8.0f, projectRect_.y + 72.0f, projectRect_.w - 16.0f, 32.0f)) {
+        if (playMode_) {
+            stopPlaytest();
+        } else {
+            startPlaytest(width, height);
+        }
+    }
+    ui_->text(projectRect_.x + 8.0f, projectRect_.y + 112.0f, statusMessage_, 0.5f);
+    ui_->text(projectRect_.x + 8.0f, projectRect_.y + 132.0f, "Del remove | R/F rotaciona", 0.5f);
+    ui_->text(projectRect_.x + 8.0f, projectRect_.y + 150.0f, "E/Q escala | arraste assets", 0.5f);
+    ui_->text(projectRect_.x + 8.0f, projectRect_.y + 168.0f, "Playtest: A/D move, Espaco pula", 0.5f);
 
     const bool overPanels = orange::ui::contains(browserRect_, mouse.x, mouse.y) ||
                             orange::ui::contains(projectRect_, mouse.x, mouse.y) ||
                             orange::ui::contains(animationRect_, mouse.x, mouse.y);
-    if (mouse.leftPressed && !overPanels && !draggingFromBrowser_) {
+    if (mouse.leftPressed && !overPanels && !draggingFromBrowser_ && !playMode_) {
         selected_ = -1;
         for (int i = (int)entities_.size() - 1; i >= 0; --i) {
             AssetEntry* asset = findAsset(entities_[i].asset);
@@ -351,11 +364,68 @@ void Editor::buildUI(const orange::ui::MouseState& mouse, int width, int height)
             }
         }
     }
-    if (movingEntity_ && mouse.leftDown && selected_ >= 0) {
+    if (movingEntity_ && mouse.leftDown && selected_ >= 0 && !playMode_) {
         entities_[selected_].x = mouse.x - moveOffsetX_;
         entities_[selected_].y = mouse.y - moveOffsetY_;
     }
     if (mouse.leftReleased) movingEntity_ = false;
+}
+
+void Editor::startPlaytest(int width, int height) {
+    if (playMode_) return;
+    if (entities_.empty()) {
+        statusMessage_ = "Crie uma entidad primeiro";
+        return;
+    }
+    playerEntity_ = (selected_ >= 0 && selected_ < (int)entities_.size()) ? selected_ : 0;
+
+    world_ = orange::physics::createPhysicsWorld();
+    world_->setGravity(orange::Vec2{0.0f, 980.0f});
+
+    orange::physics::Body ground;
+    ground.type = orange::physics::BodyType::Static;
+    ground.position = orange::Vec2{(float)width / 2.0f, (float)height - 20.0f};
+    ground.collider.shape = orange::physics::ShapeType::AABB;
+    ground.collider.halfW = (float)width / 2.0f;
+    ground.collider.halfH = 20.0f;
+    world_->addBody(ground);
+    groundRect_ = orange::ui::Rect{0.0f, (float)height - 40.0f, (float)width, 40.0f};
+
+    Entity& entity = entities_[playerEntity_];
+    orange::physics::Body player;
+    player.type = orange::physics::BodyType::Dynamic;
+    player.position = orange::Vec2{entity.x, entity.y};
+    AssetEntry* asset = findAsset(entity.asset);
+    player.collider.shape = orange::physics::ShapeType::AABB;
+    player.collider.halfW = asset != nullptr ? std::max(8.0f, asset->width * entity.scale / 2.0f) : 16.0f;
+    player.collider.halfH = asset != nullptr ? std::max(8.0f, asset->height * entity.scale / 2.0f) : 16.0f;
+    player.restitution = 0.0f;
+    player.friction = 0.4f;
+    playerBodyId_ = world_->addBody(player);
+
+    controller_ = new orange::physics::CharacterController(world_, playerBodyId_);
+    playMode_ = true;
+    statusMessage_ = "Playtest: A/D move, Espaco pula";
+}
+
+void Editor::stopPlaytest() {
+    delete controller_;
+    controller_ = nullptr;
+    delete world_;
+    world_ = nullptr;
+    playerBodyId_ = -1;
+    playerEntity_ = -1;
+    playMode_ = false;
+}
+
+void Editor::updatePlaytest(float dt, float moveDir, bool jump) {
+    if (!playMode_ || world_ == nullptr || controller_ == nullptr) return;
+    controller_->move(moveDir);
+    if (jump) controller_->jump();
+    world_->step(dt);
+    orange::physics::Body& body = world_->getBody(playerBodyId_);
+    entities_[playerEntity_].x = body.position.x;
+    entities_[playerEntity_].y = body.position.y;
 }
 
 }

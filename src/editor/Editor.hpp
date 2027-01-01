@@ -1,6 +1,8 @@
 #pragma once
 
 #include "animation/Animation.hpp"
+#include "physics/CharacterController.hpp"
+#include "physics/Physics.hpp"
 #include "render/RenderBackend.hpp"
 #include "ui/UI.hpp"
 
@@ -53,6 +55,11 @@ public:
     void renderScene(int width, int height, float dt);
     void onAction(EditorAction action);
 
+    bool playMode() const { return playMode_; }
+    void startPlaytest(int width, int height);
+    void stopPlaytest();
+    void updatePlaytest(float dt, float moveDir, bool jump);
+
     std::vector<Entity>& entities() { return entities_; }
     const std::vector<Entity>& entities() const { return entities_; }
     const std::vector<AssetEntry>& assets() const { return assets_; }
@@ -80,9 +87,15 @@ private:
     bool draggingFromBrowser_ = false;
     float previewTime_ = 0.0f;
     bool previewPlaying_ = true;
+    bool playMode_ = false;
+    orange::physics::IPhysicsWorld* world_ = nullptr;
+    orange::physics::CharacterController* controller_ = nullptr;
+    int playerBodyId_ = -1;
+    int playerEntity_ = -1;
+    orange::ui::Rect groundRect_;
     orange::ui::Rect browserRect_{16.0f, 16.0f, 240.0f, 300.0f};
     orange::ui::Rect animationRect_{268.0f, 16.0f, 240.0f, 300.0f};
-    orange::ui::Rect projectRect_{16.0f, 328.0f, 240.0f, 180.0f};
+    orange::ui::Rect projectRect_{16.0f, 328.0f, 240.0f, 200.0f};
     std::string projectPath_ = "meu_projeto.orangeproject";
     std::string statusMessage_;
 };

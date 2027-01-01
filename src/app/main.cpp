@@ -6,6 +6,8 @@
 #include "assets/Sprite.hpp"
 #include "core/Log.hpp"
 #include "editor/Editor.hpp"
+#include "physics/CharacterController.hpp"
+#include "physics/Physics.hpp"
 #include "render/RenderBackend.hpp"
 #include "ui/UI.hpp"
 
@@ -19,6 +21,7 @@ namespace {
 
 std::vector<std::string> gDroppedFiles;
 orange::editor::Editor* gEditor = nullptr;
+bool gJumpQueued = false;
 
 void dropCallback(GLFWwindow*, int count, const char** paths) {
     gDroppedFiles.assign(paths, paths + count);
@@ -26,6 +29,10 @@ void dropCallback(GLFWwindow*, int count, const char** paths) {
 
 void keyCallback(GLFWwindow*, int key, int, int action, int) {
     if (action != GLFW_PRESS || gEditor == nullptr) return;
+    if (gEditor->playMode()) {
+        if (key == GLFW_KEY_SPACE) gJumpQueued = true;
+        return;
+    }
     using orange::editor::EditorAction;
     switch (key) {
         case GLFW_KEY_DELETE:
@@ -246,10 +253,78 @@ bool runAnimationPipeline(orange::render::IRenderBackend* backend, orange::ui::U
 
 }
 
+bool runPhysicsPipeline(orange::render::IRenderBackend* backend, orange::ui::UI& ui,
+                        GLFWwindow* window) {
+    using namespace orange::physics;
+
+    IPhysicsWorld* world = createPhysicsWorld();
+    world->setGravity(orange::Vec2{0.0f, 980.0f});
+
+    Body ground;
+    ground.type = BodyType::Static;
+    ground.position = orange::Vec2{640.0f, 700.0f};
+    ground.collider.shape = ShapeType::AABB;
+    ground.collider.halfW = 640.0f;
+    ground.collider.halfH = 20.0f;
+    world->addBody(ground);
+
+    Body falling;
+    falling.type = BodyType::Dynamic;
+    falling.position = orange::Vec2{640.0f, 100.0f};
+    falling.collider.shape = ShapeType::AABB;
+    falling.collider.halfW = 16.0f;
+    falling.collider.halfH = 16.0f;
+    falling.friction = 0.4f;
+    const int bodyId = world->addBody(falling);
+
+    for (int i = 0; i < 240; ++i) world->step(1.0f / 60.0f);
+    Body& body = world->getBody(bodyId);
+    bool ok = body.grounded && body.position.y > 630.0f && body.position.y < 685.0f;
+
+    CharacterController controller(world, bodyId);
+    const float xBefore = body.position.x;
+    controller.move(1.0f);
+    controller.jump();
+    world->step(1.0f / 60.0f);
+    ok = ok && body.velocity.y < 0.0f && body.position.x > xBefore;
+    delete world;
+
+    orange::assets::Image img;
+    img.width = 32;
+    img.height = 32;
+    img.rgba.assign(32 * 32 * 4, 0);
+    for (int i = 0; i < 32 * 32; ++i) {
+        img.rgba[i * 4 + 0] = 255;
+        img.rgba[i * 4 + 3] = 255;
+    }
+    const std::string imgPath = "smoke_physics_asset.png";
+    if (!orange::assets::savePNG(imgPath, img)) return false;
+    {
+        orange::editor::Editor editor(backend, &ui);
+        if (editor.importAsset(imgPath) && !editor.assets().empty()) {
+            editor.spawnEntity(editor.assets().back().name, 640.0f, 100.0f);
+            editor.startPlaytest(1280, 720);
+            for (int i = 0; i < 240; ++i) editor.updatePlaytest(1.0f / 60.0f, 0.0f, false);
+            const float landedY = editor.entities()[0].y;
+            ok = ok && landedY > 630.0f && landedY < 685.0f;
+            editor.updatePlaytest(1.0f / 60.0f, 0.0f, true);
+            ok = ok && editor.entities()[0].y < landedY;
+            backend->beginFrame({});
+            backend->beginOverlay(1280, 720);
+            editor.renderScene(1280, 720, 0.016f);
+            backend->endFrame(window);
+        }
+    }
+    std::remove(imgPath.c_str());
+    orange::log(ok ? orange::LogLevel::Info : orange::LogLevel::Error,
+                ok ? "Physics pipeline OK" : "Physics pipeline FAILED");
+    return ok;
+}
+
 int main(int argc, char** argv) {
     const bool smokeTest = argc > 1 && std::strcmp(argv[1], "--smoke-test") == 0;
 
-    orange::log(orange::LogLevel::Info, "Orange Engine 0.6.0 (Fase 5)");
+    orange::log(orange::LogLevel::Info, "Orange Engine 0.7.0 (Fase 6)");
 
     if (glfwInit() != GLFW_TRUE) {
         orange::log(orange::LogLevel::Error, "Failed to initialize glfw");
@@ -313,7 +388,8 @@ int main(int argc, char** argv) {
             const bool assetsOk = runAssetPipeline(backend, window);
             const bool editorOk = runEditorPipeline(backend, ui, window);
             const bool animationOk = runAnimationPipeline(backend, ui, window);
-            const bool ok = assetsOk && editorOk && animationOk && !backend->hasError();
+            const bool physicsOk = runPhysicsPipeline(backend, ui, window);
+            const bool ok = assetsOk && editorOk && animationOk && physicsOk && !backend->hasError();
             orange::log(ok ? orange::LogLevel::Info : orange::LogLevel::Error,
                         ok ? "SMOKE TEST OK" : "SMOKE TEST FAILED");
             exitCode = ok ? 0 : 1;
@@ -336,7 +412,15 @@ int main(int argc, char** argv) {
                 const double now = glfwGetTime();
                 const float dt = (float)(now - lastTime);
                 lastTime = now;
-                if (!gDroppedFiles.empty()) {
+                if (editor.playMode()) {
+                    float moveDir = 0.0f;
+                    if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS ||
+                        glfwGetKey(window, GLFW_KEY_LEFT) == GLFW_PRESS) moveDir -= 1.0f;
+                    if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS ||
+                        glfwGetKey(window, GLFW_KEY_RIGHT) == GLFW_PRESS) moveDir += 1.0f;
+                    editor.updatePlaytest(dt, moveDir, gJumpQueued);
+                    gJumpQueued = false;
+                } else if (!gDroppedFiles.empty()) {
                     editor.handleFilesDropped(gDroppedFiles, mouse.x, mouse.y);
                     gDroppedFiles.clear();
                 }
