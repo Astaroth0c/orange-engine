@@ -21,7 +21,8 @@ bool saveProjectFile(const std::string& path, const ProjectData& data, std::stri
                                  {"special", {{"animation", e.special.animation},
                                               {"triggerTime", e.special.triggerTime},
                                               {"backgroundClip", e.special.backgroundClip},
-                                              {"freezeDuration", e.special.freezeDuration}}}});
+                                              {"freezeDuration", e.special.freezeDuration}}},
+                                 {"health", e.health}});
     }
     for (const orange::animation::AnimationClip& clip : data.animations) {
         nlohmann::json frames = nlohmann::json::array();
@@ -69,6 +70,7 @@ bool loadProjectFile(const std::string& path, ProjectData& out, std::string& err
                 record.special.backgroundClip = s["backgroundClip"].get<std::string>();
                 record.special.freezeDuration = s["freezeDuration"].get<float>();
             }
+            record.health = e.value("health", 100);
             out.entities.push_back(record);
         }
         for (const auto& clip : j["animations"]) {

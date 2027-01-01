@@ -4,6 +4,7 @@
 #include "editor/Project.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 
@@ -140,7 +141,7 @@ bool Editor::saveProject(const std::string& path) {
     ProjectData data;
     for (const AssetEntry& a : assets_) data.assets.push_back(ProjectData::AssetRecord{a.name, a.path});
     for (const Entity& e : entities_) {
-        data.entities.push_back(ProjectData::EntityRecord{e.asset, e.x, e.y, e.rotation, e.scale, e.animation, e.special});
+        data.entities.push_back(ProjectData::EntityRecord{e.asset, e.x, e.y, e.rotation, e.scale, e.animation, e.special, e.health});
     }
     data.animations = animations_;
     data.superBackground.clip = fx_.clipName();
@@ -182,6 +183,7 @@ bool Editor::loadProject(const std::string& path) {
         entity.animation = e.animation;
         entity.special = e.special;
         entity.specialTriggered = false;
+        entity.health = e.health;
     }
     projectPath_ = path;
     statusMessage_ = "Projeto carregado: " + path;
@@ -207,6 +209,57 @@ void Editor::checkSpecialTrigger(Entity& e) {
         fx_.setClip(e.special.backgroundClip);
         fx_.setFreezeDuration(e.special.freezeDuration);
         fx_.trigger();
+    }
+}
+
+void Editor::performAttack(int entityIndex) {
+    if (entityIndex < 0 || entityIndex >= (int)entities_.size()) return;
+    Entity& e = entities_[entityIndex];
+    if (e.hitstunTime > 0.0f || e.attackTime >= 0.0f || e.health <= 0) return;
+    e.attackTime = 0.0f;
+    e.attackHitDone = false;
+}
+
+void Editor::performPlayerAttack() {
+    if (playerEntity_ >= 0) performAttack(playerEntity_);
+}
+
+void Editor::updateCombat(float dt) {
+    for (size_t i = 0; i < entities_.size(); ++i) {
+        Entity& e = entities_[i];
+        if (e.hitstunTime > 0.0f) e.hitstunTime -= dt;
+        if (e.attackTime < 0.0f) continue;
+        e.attackTime += dt;
+        const float activeStart = 0.1f;
+        const float activeEnd = 0.2f;
+        if (!e.attackHitDone && e.attackTime >= activeStart && e.attackTime <= activeEnd) {
+            AssetEntry* attackerAsset = findAsset(e.asset);
+            const float hw = attackerAsset != nullptr ? attackerAsset->width * e.scale / 2.0f : 16.0f;
+            const float hitboxCx = e.x + e.facing * (hw + 20.0f);
+            const float hitboxCy = e.y;
+            const float hitboxHw = 20.0f;
+            const float hitboxHh = 20.0f;
+            for (size_t j = 0; j < entities_.size(); ++j) {
+                if (j == i) continue;
+                Entity& target = entities_[j];
+                if (target.health <= 0) continue;
+                AssetEntry* targetAsset = findAsset(target.asset);
+                const float thw = targetAsset != nullptr ? targetAsset->width * target.scale / 2.0f : 16.0f;
+                const float thh = targetAsset != nullptr ? targetAsset->height * target.scale / 2.0f : 16.0f;
+                const bool overlapX = std::abs(hitboxCx - target.x) <= hitboxHw + thw;
+                const bool overlapY = std::abs(hitboxCy - target.y) <= hitboxHh + thh;
+                if (overlapX && overlapY) {
+                    target.health -= 10;
+                    if (target.health < 0) target.health = 0;
+                    target.hitstunTime = 0.3f;
+                    target.x += e.facing * 20.0f;
+                    e.attackHitDone = true;
+                    playSound("hit");
+                    break;
+                }
+            }
+        }
+        if (e.attackTime > 0.3f) e.attackTime = -1.0f;
     }
 }
 
@@ -590,6 +643,7 @@ void Editor::updatePlaytest(float dt, float moveDir, bool jump) {
     fx_.update(dt);
     if (fx_.freezeActive()) return;
     controller_->move(moveDir);
+    if (moveDir != 0.0f) entities_[playerEntity_].facing = moveDir > 0.0f ? 1.0f : -1.0f;
     if (jump) {
         const bool wasGrounded = world_->getBody(playerBodyId_).grounded;
         controller_->jump();
