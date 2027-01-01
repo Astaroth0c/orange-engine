@@ -335,6 +335,81 @@ bool runAudioPipeline() {
     return ok;
 }
 
+bool runFxPipeline(orange::render::IRenderBackend* backend, orange::ui::UI& ui,
+                   GLFWwindow* window) {
+    using namespace orange::assets;
+
+    Image img;
+    img.width = 32;
+    img.height = 32;
+    img.rgba.assign(32 * 32 * 4, 0);
+    for (int i = 0; i < 32 * 32; ++i) {
+        img.rgba[i * 4 + 0] = 200;
+        img.rgba[i * 4 + 3] = 255;
+    }
+    const std::string imgPath = "smoke_fx_asset.png";
+    const std::string projectPath = "smoke_fx_project.orangeproject";
+    if (!savePNG(imgPath, img)) return false;
+
+    bool ok = false;
+    {
+        orange::editor::Editor editor(backend, &ui);
+        if (editor.importAsset(imgPath) && !editor.assets().empty()) {
+            const std::string assetName = editor.assets().back().name;
+            orange::animation::AnimationClip bgClip;
+            bgClip.name = "bg";
+            bgClip.loop = true;
+            bgClip.frames.push_back(orange::animation::AnimFrame{assetName, 0, 0, 32, 32, 0.1f});
+            bgClip.frames.push_back(orange::animation::AnimFrame{assetName, 32, 0, 32, 32, 0.1f});
+            editor.addAnimation(bgClip);
+            editor.fx().setClip("bg");
+            editor.fx().setFreezeDuration(0.2f);
+            editor.fx().setEnabled(true);
+            editor.spawnEntity(assetName, 640.0f, 100.0f);
+            editor.startPlaytest(1280, 720);
+            editor.triggerSuperBackground();
+            ok = editor.fx().backgroundActive() && editor.fx().freezeActive();
+
+            const float yBefore = editor.entities()[0].y;
+            const float bgTimeBefore = editor.fx().backgroundTime();
+            editor.updatePlaytest(0.1f, 0.0f, false);
+            ok = ok && editor.entities()[0].y == yBefore;
+            ok = ok && editor.fx().backgroundTime() > bgTimeBefore;
+
+            editor.updatePlaytest(0.15f, 0.0f, false);
+            ok = ok && !editor.fx().freezeActive() && !editor.fx().backgroundActive();
+            const float yAfterFreeze = editor.entities()[0].y;
+            for (int i = 0; i < 30; ++i) editor.updatePlaytest(1.0f / 60.0f, 0.0f, false);
+            ok = ok && editor.entities()[0].y > yAfterFreeze;
+
+            if (ok && editor.saveProject(projectPath)) {
+                orange::editor::Editor loaded(backend, &ui);
+                if (loaded.loadProject(projectPath)) {
+                    ok = loaded.fx().clipName() == "bg" &&
+                         loaded.fx().freezeDuration() == 0.2f &&
+                         loaded.fx().enabled();
+                } else {
+                    ok = false;
+                }
+            } else {
+                ok = false;
+            }
+
+            backend->beginFrame({});
+            backend->beginOverlay(1280, 720);
+            editor.renderScene(1280, 720, 0.016f);
+            backend->endFrame(window);
+        }
+    }
+
+    std::remove(imgPath.c_str());
+    std::remove(projectPath.c_str());
+    std::remove((projectPath + ".bak").c_str());
+    orange::log(ok ? orange::LogLevel::Info : orange::LogLevel::Error,
+                ok ? "FX pipeline OK" : "FX pipeline FAILED");
+    return ok;
+}
+
 bool runUpdaterPipeline() {
     using namespace orange::updater;
     bool ok = true;
@@ -459,7 +534,7 @@ bool runPhysicsPipeline(orange::render::IRenderBackend* backend, orange::ui::UI&
 int main(int argc, char** argv) {
     const bool smokeTest = argc > 1 && std::strcmp(argv[1], "--smoke-test") == 0;
 
-    orange::log(orange::LogLevel::Info, "Orange Engine 0.9.0 (Fase 8)");
+    orange::log(orange::LogLevel::Info, "Orange Engine 0.10.0 (Super BG)");
 
     if (glfwInit() != GLFW_TRUE) {
         orange::log(orange::LogLevel::Error, "Failed to initialize glfw");
@@ -536,7 +611,8 @@ int main(int argc, char** argv) {
             const bool physicsOk = runPhysicsPipeline(backend, ui, window);
             const bool audioOk = runAudioPipeline();
             const bool updaterOk = runUpdaterPipeline();
-            const bool ok = assetsOk && editorOk && animationOk && physicsOk && audioOk && updaterOk && !backend->hasError();
+            const bool fxOk = runFxPipeline(backend, ui, window);
+            const bool ok = assetsOk && editorOk && animationOk && physicsOk && audioOk && updaterOk && fxOk && !backend->hasError();
             orange::log(ok ? orange::LogLevel::Info : orange::LogLevel::Error,
                         ok ? "SMOKE TEST OK" : "SMOKE TEST FAILED");
             exitCode = ok ? 0 : 1;

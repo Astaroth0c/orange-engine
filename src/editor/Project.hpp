@@ -1,6 +1,7 @@
 #pragma once
 
 #include "animation/Animation.hpp"
+#include "fx/FX.hpp"
 
 #include <string>
 #include <vector>
@@ -23,6 +24,7 @@ struct ProjectData {
     std::vector<AssetRecord> assets;
     std::vector<EntityRecord> entities;
     std::vector<orange::animation::AnimationClip> animations;
+    orange::fx::SuperBackgroundConfig superBackground;
 };
 
 bool saveProjectFile(const std::string& path, const ProjectData& data, std::string& error);
