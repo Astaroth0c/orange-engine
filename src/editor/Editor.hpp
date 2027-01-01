@@ -1,5 +1,6 @@
 #pragma once
 
+#include "animation/Animation.hpp"
 #include "render/RenderBackend.hpp"
 #include "ui/UI.hpp"
 
@@ -30,6 +31,8 @@ struct Entity {
     float y = 0.0f;
     float rotation = 0.0f;
     float scale = 1.0f;
+    std::string animation;
+    float animTime = 0.0f;
 };
 
 class Editor {
@@ -42,30 +45,43 @@ public:
     bool saveProject(const std::string& path);
     bool loadProject(const std::string& path);
 
+    void addAnimation(const orange::animation::AnimationClip& clip);
+    void createClipFromAsset();
+
     void handleFilesDropped(const std::vector<std::string>& files, float x, float y);
     void buildUI(const orange::ui::MouseState& mouse, int width, int height);
-    void renderScene(int width, int height);
+    void renderScene(int width, int height, float dt);
     void onAction(EditorAction action);
 
     std::vector<Entity>& entities() { return entities_; }
     const std::vector<Entity>& entities() const { return entities_; }
     const std::vector<AssetEntry>& assets() const { return assets_; }
+    const std::vector<orange::animation::AnimationClip>& animations() const { return animations_; }
 
 private:
     AssetEntry* findAsset(const std::string& name);
+    orange::animation::AnimationClip* findClip(const std::string& name);
     void clearAll();
+    void drawEntityFrame(AssetEntry* asset, const orange::animation::AnimFrame& frame,
+                         const Entity& entity);
 
     orange::render::IRenderBackend* backend_;
     orange::ui::UI* ui_;
     std::vector<AssetEntry> assets_;
     std::vector<Entity> entities_;
+    std::vector<orange::animation::AnimationClip> animations_;
     int selected_ = -1;
+    std::string selectedAsset_;
+    int selectedClip_ = -1;
     bool movingEntity_ = false;
     float moveOffsetX_ = 0.0f;
     float moveOffsetY_ = 0.0f;
     std::string draggingAsset_;
     bool draggingFromBrowser_ = false;
+    float previewTime_ = 0.0f;
+    bool previewPlaying_ = true;
     orange::ui::Rect browserRect_{16.0f, 16.0f, 240.0f, 300.0f};
+    orange::ui::Rect animationRect_{268.0f, 16.0f, 240.0f, 300.0f};
     orange::ui::Rect projectRect_{16.0f, 328.0f, 240.0f, 180.0f};
     std::string projectPath_ = "meu_projeto.orangeproject";
     std::string statusMessage_;

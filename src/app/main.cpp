@@ -166,7 +166,7 @@ bool runEditorPipeline(orange::render::IRenderBackend* backend, orange::ui::UI& 
                     if (ok) {
                         backend->beginFrame({});
                         backend->beginOverlay(1280, 720);
-                        loaded.renderScene(1280, 720);
+                        loaded.renderScene(1280, 720, 0.016f);
                         backend->endFrame(window);
                     }
                 }
@@ -181,12 +181,75 @@ bool runEditorPipeline(orange::render::IRenderBackend* backend, orange::ui::UI& 
     return ok;
 }
 
+bool runAnimationPipeline(orange::render::IRenderBackend* backend, orange::ui::UI& ui,
+                          GLFWwindow* window) {
+    using namespace orange::assets;
+
+    Image sheet;
+    sheet.width = 64;
+    sheet.height = 32;
+    sheet.rgba.assign(64 * 32 * 4, 0);
+    for (int i = 0; i < 64 * 32; ++i) {
+        sheet.rgba[i * 4 + 0] = 255;
+        sheet.rgba[i * 4 + 1] = 128;
+        sheet.rgba[i * 4 + 3] = 255;
+    }
+    const std::string imgPath = "smoke_anim_asset.png";
+    const std::string projectPath = "smoke_anim_project.orangeproject";
+    if (!savePNG(imgPath, sheet)) return false;
+
+    bool ok = false;
+    {
+        orange::editor::Editor editor(backend, &ui);
+        if (editor.importAsset(imgPath) && !editor.assets().empty()) {
+            const std::string assetName = editor.assets().back().name;
+            orange::animation::AnimationClip clip;
+            clip.name = "walk";
+            clip.loop = true;
+            clip.frames.push_back(orange::animation::AnimFrame{assetName, 0, 0, 32, 32, 0.1f});
+            clip.frames.push_back(orange::animation::AnimFrame{assetName, 32, 0, 32, 32, 0.1f});
+            editor.addAnimation(clip);
+            editor.spawnEntity(assetName, 200.0f, 200.0f);
+            editor.entities()[0].animation = "walk";
+
+            ok = orange::animation::sampleClip(clip, 0.0f) == 0 &&
+                 orange::animation::sampleClip(clip, 0.15f) == 1 &&
+                 orange::animation::sampleClip(clip, 0.25f) == 0;
+            if (ok && editor.saveProject(projectPath)) {
+                orange::editor::Editor loaded(backend, &ui);
+                if (loaded.loadProject(projectPath)) {
+                    ok = loaded.entities().size() == 1 &&
+                         loaded.entities()[0].animation == "walk" &&
+                         loaded.animations().size() == 1 &&
+                         loaded.animations()[0].frames.size() == 2;
+                    if (ok) {
+                        backend->beginFrame({});
+                        backend->beginOverlay(1280, 720);
+                        loaded.renderScene(1280, 720, 0.15f);
+                        backend->endFrame(window);
+                    }
+                } else {
+                    ok = false;
+                }
+            } else {
+                ok = false;
+            }
+        }
+    }
+
+    std::remove(imgPath.c_str());
+    std::remove(projectPath.c_str());
+    orange::log(ok ? orange::LogLevel::Info : orange::LogLevel::Error,
+                ok ? "Animation pipeline OK" : "Animation pipeline FAILED");
+    return ok;
+}
+
 }
 
 int main(int argc, char** argv) {
     const bool smokeTest = argc > 1 && std::strcmp(argv[1], "--smoke-test") == 0;
 
-    orange::log(orange::LogLevel::Info, "Orange Engine 0.5.0 (Fase 4)");
+    orange::log(orange::LogLevel::Info, "Orange Engine 0.6.0 (Fase 5)");
 
     if (glfwInit() != GLFW_TRUE) {
         orange::log(orange::LogLevel::Error, "Failed to initialize glfw");
@@ -234,28 +297,30 @@ int main(int argc, char** argv) {
             editor.loadProject("meu_projeto.orangeproject");
         }
 
-        auto renderFrame = [&](const orange::ui::MouseState& mouse) {
+        auto renderFrame = [&](const orange::ui::MouseState& mouse, float dt) {
             backend->beginFrame({});
             int width = 0;
             int height = 0;
             glfwGetFramebufferSize(window, &width, &height);
             ui.beginFrame(width, height, mouse);
-            editor.renderScene(width, height);
+            editor.renderScene(width, height, dt);
             editor.buildUI(mouse, width, height);
             backend->endFrame(window);
         };
 
         if (smokeTest) {
-            renderFrame({});
+            renderFrame({}, 0.016f);
             const bool assetsOk = runAssetPipeline(backend, window);
             const bool editorOk = runEditorPipeline(backend, ui, window);
-            const bool ok = assetsOk && editorOk && !backend->hasError();
+            const bool animationOk = runAnimationPipeline(backend, ui, window);
+            const bool ok = assetsOk && editorOk && animationOk && !backend->hasError();
             orange::log(ok ? orange::LogLevel::Info : orange::LogLevel::Error,
                         ok ? "SMOKE TEST OK" : "SMOKE TEST FAILED");
             exitCode = ok ? 0 : 1;
         } else {
             orange::ui::MouseState mouse;
             bool prevLeft = false;
+            double lastTime = glfwGetTime();
             while (glfwWindowShouldClose(window) == GLFW_FALSE) {
                 glfwPollEvents();
                 double mx = 0.0;
@@ -268,11 +333,14 @@ int main(int argc, char** argv) {
                 mouse.leftPressed = left && !prevLeft;
                 mouse.leftReleased = !left && prevLeft;
                 prevLeft = left;
+                const double now = glfwGetTime();
+                const float dt = (float)(now - lastTime);
+                lastTime = now;
                 if (!gDroppedFiles.empty()) {
                     editor.handleFilesDropped(gDroppedFiles, mouse.x, mouse.y);
                     gDroppedFiles.clear();
                 }
-                renderFrame(mouse);
+                renderFrame(mouse, dt);
             }
         }
         gEditor = nullptr;

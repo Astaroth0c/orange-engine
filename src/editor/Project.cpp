@@ -10,12 +10,22 @@ bool saveProjectFile(const std::string& path, const ProjectData& data, std::stri
     nlohmann::json j;
     j["assets"] = nlohmann::json::array();
     j["entities"] = nlohmann::json::array();
+    j["animations"] = nlohmann::json::array();
     for (const ProjectData::AssetRecord& a : data.assets) {
         j["assets"].push_back({{"name", a.name}, {"path", a.path}});
     }
     for (const ProjectData::EntityRecord& e : data.entities) {
         j["entities"].push_back({{"asset", e.asset}, {"x", e.x}, {"y", e.y},
-                                 {"rotation", e.rotation}, {"scale", e.scale}});
+                                 {"rotation", e.rotation}, {"scale", e.scale},
+                                 {"animation", e.animation}});
+    }
+    for (const orange::animation::AnimationClip& clip : data.animations) {
+        nlohmann::json frames = nlohmann::json::array();
+        for (const orange::animation::AnimFrame& f : clip.frames) {
+            frames.push_back({{"asset", f.asset}, {"srcX", f.srcX}, {"srcY", f.srcY},
+                              {"srcW", f.srcW}, {"srcH", f.srcH}, {"duration", f.duration}});
+        }
+        j["animations"].push_back({{"name", clip.name}, {"loop", clip.loop}, {"frames", frames}});
     }
     std::ofstream file(path);
     if (!file) {
@@ -43,7 +53,21 @@ bool loadProjectFile(const std::string& path, ProjectData& out, std::string& err
             out.entities.push_back(ProjectData::EntityRecord{
                 e["asset"].get<std::string>(),
                 e["x"].get<float>(), e["y"].get<float>(),
-                e["rotation"].get<float>(), e["scale"].get<float>()});
+                e["rotation"].get<float>(), e["scale"].get<float>(),
+                e.value("animation", std::string())});
+        }
+        for (const auto& clip : j["animations"]) {
+            orange::animation::AnimationClip animation;
+            animation.name = clip["name"].get<std::string>();
+            animation.loop = clip["loop"].get<bool>();
+            for (const auto& f : clip["frames"]) {
+                animation.frames.push_back(orange::animation::AnimFrame{
+                    f["asset"].get<std::string>(),
+                    f["srcX"].get<int>(), f["srcY"].get<int>(),
+                    f["srcW"].get<int>(), f["srcH"].get<int>(),
+                    f["duration"].get<float>()});
+            }
+            out.animations.push_back(animation);
         }
         return true;
     } catch (const std::exception& ex) {
