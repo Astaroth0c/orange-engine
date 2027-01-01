@@ -6,6 +6,7 @@
 #include "render/gl/GLMin.h"
 
 #include <string>
+#include <vector>
 
 namespace orange::render::gl {
 
@@ -37,6 +38,14 @@ PFNGLDELETEBUFFERSPROC glDeleteBuffers = nullptr;
 PFNGLENABLEVERTEXATTRIBARRAYPROC glEnableVertexAttribArray = nullptr;
 PFNGLVERTEXATTRIBPOINTERPROC glVertexAttribPointer = nullptr;
 PFNGLDRAWARRAYSPROC glDrawArrays = nullptr;
+PFNGLGENTEXTURESPROC glGenTextures = nullptr;
+PFNGLBINDTEXTUREPROC glBindTexture = nullptr;
+PFNGLTEXIMAGE2DPROC glTexImage2D = nullptr;
+PFNGLTEXPARAMETERIPROC glTexParameteri = nullptr;
+PFNGLPIXELSTOREIPROC glPixelStorei = nullptr;
+PFNGLDELETETEXTURESPROC glDeleteTextures = nullptr;
+PFNGLENABLEPROC glEnable = nullptr;
+PFNGLBLENDFUNCPROC glBlendFunc = nullptr;
 
 }
 
@@ -82,6 +91,14 @@ bool loadAll() {
     ok &= loadOne(glEnableVertexAttribArray, "glEnableVertexAttribArray");
     ok &= loadOne(glVertexAttribPointer, "glVertexAttribPointer");
     ok &= loadOne(glDrawArrays, "glDrawArrays");
+    ok &= loadOne(glGenTextures, "glGenTextures");
+    ok &= loadOne(glBindTexture, "glBindTexture");
+    ok &= loadOne(glTexImage2D, "glTexImage2D");
+    ok &= loadOne(glTexParameteri, "glTexParameteri");
+    ok &= loadOne(glPixelStorei, "glPixelStorei");
+    ok &= loadOne(glDeleteTextures, "glDeleteTextures");
+    ok &= loadOne(glEnable, "glEnable");
+    ok &= loadOne(glBlendFunc, "glBlendFunc");
     return ok;
 }
 
@@ -102,15 +119,72 @@ GLuint compileShader(GLenum type, const char* source, std::string& error) {
     return shader;
 }
 
-const char* vertexSource =
+GLuint linkProgram(const char* vertexSource, const char* fragmentSource, std::string& error) {
+    GLuint vs = compileShader(GL_VERTEX_SHADER, vertexSource, error);
+    if (vs == 0) return 0;
+    GLuint fs = compileShader(GL_FRAGMENT_SHADER, fragmentSource, error);
+    if (fs == 0) {
+        glDeleteShader(vs);
+        return 0;
+    }
+    GLuint program = glCreateProgram();
+    glAttachShader(program, vs);
+    glAttachShader(program, fs);
+    glLinkProgram(program);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    GLint status = 0;
+    glGetProgramiv(program, GL_LINK_STATUS, &status);
+    if (status == 0) {
+        char infoLog[512] = {};
+        GLsizei length = 0;
+        glGetProgramInfoLog(program, 512, &length, infoLog);
+        error = std::string("program link error: ") + infoLog;
+        glDeleteProgram(program);
+        return 0;
+    }
+    return program;
+}
+
+const char* triangleVertexSource =
     "#version 330 core\n"
     "layout(location = 0) in vec2 position;\n"
     "void main() { gl_Position = vec4(position, 0.0, 1.0); }\n";
 
-const char* fragmentSource =
+const char* triangleFragmentSource =
     "#version 330 core\n"
     "out vec4 color;\n"
     "void main() { color = vec4(1.0, 0.5, 0.1, 1.0); }\n";
+
+const char* overlayVertexSource =
+    "#version 330 core\n"
+    "layout(location = 0) in vec2 position;\n"
+    "layout(location = 1) in vec2 uv;\n"
+    "layout(location = 2) in vec4 color;\n"
+    "layout(location = 3) in float useTexture;\n"
+    "out vec2 vUv;\n"
+    "out vec4 vColor;\n"
+    "out float vUseTexture;\n"
+    "void main() {\n"
+    "    vUv = uv;\n"
+    "    vColor = color;\n"
+    "    vUseTexture = useTexture;\n"
+    "    gl_Position = vec4(position, 0.0, 1.0);\n"
+    "}\n";
+
+const char* overlayFragmentSource =
+    "#version 330 core\n"
+    "in vec2 vUv;\n"
+    "in vec4 vColor;\n"
+    "in float vUseTexture;\n"
+    "out vec4 color;\n"
+    "uniform sampler2D tex;\n"
+    "void main() {\n"
+    "    vec4 t = texture(tex, vUv);\n"
+    "    color = mix(vColor, t * vColor, vUseTexture);\n"
+    "}\n";
+
+constexpr int floatsPerVertex = 9;
 
 class OpenGLBackend final : public IRenderBackend {
 public:
@@ -118,6 +192,9 @@ public:
         if (vbo_ != 0) glDeleteBuffers(1, &vbo_);
         if (vao_ != 0) glDeleteVertexArrays(1, &vao_);
         if (program_ != 0) glDeleteProgram(program_);
+        if (overlayVbo_ != 0) glDeleteBuffers(1, &overlayVbo_);
+        if (overlayVao_ != 0) glDeleteVertexArrays(1, &overlayVao_);
+        if (overlayProgram_ != 0) glDeleteProgram(overlayProgram_);
     }
 
     const char* name() const override { return "OpenGL"; }
@@ -133,30 +210,8 @@ public:
         log(LogLevel::Info, std::string("OpenGL renderer: ") +
             (renderer != nullptr ? reinterpret_cast<const char*>(renderer) : "unknown"));
 
-        GLuint vs = compileShader(GL_VERTEX_SHADER, vertexSource, error);
-        if (vs == 0) return false;
-        GLuint fs = compileShader(GL_FRAGMENT_SHADER, fragmentSource, error);
-        if (fs == 0) {
-            glDeleteShader(vs);
-            return false;
-        }
-
-        program_ = glCreateProgram();
-        glAttachShader(program_, vs);
-        glAttachShader(program_, fs);
-        glLinkProgram(program_);
-        glDeleteShader(vs);
-        glDeleteShader(fs);
-
-        GLint status = 0;
-        glGetProgramiv(program_, GL_LINK_STATUS, &status);
-        if (status == 0) {
-            char infoLog[512] = {};
-            GLsizei length = 0;
-            glGetProgramInfoLog(program_, 512, &length, infoLog);
-            error = std::string("program link error: ") + infoLog;
-            return false;
-        }
+        program_ = linkProgram(triangleVertexSource, triangleFragmentSource, error);
+        if (program_ == 0) return false;
 
         const float vertices[] = {
             -0.6f, -0.6f,
@@ -172,6 +227,28 @@ public:
         glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), nullptr);
         glBindBuffer(GL_ARRAY_BUFFER, 0);
         glBindVertexArray(0);
+
+        overlayProgram_ = linkProgram(overlayVertexSource, overlayFragmentSource, error);
+        if (overlayProgram_ == 0) return false;
+
+        glGenVertexArrays(1, &overlayVao_);
+        glBindVertexArray(overlayVao_);
+        glGenBuffers(1, &overlayVbo_);
+        glBindBuffer(GL_ARRAY_BUFFER, overlayVbo_);
+        const GLsizei stride = floatsPerVertex * sizeof(float);
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, stride, nullptr);
+        glEnableVertexAttribArray(1);
+        glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, stride, (const void*)(2 * sizeof(float)));
+        glEnableVertexAttribArray(2);
+        glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, stride, (const void*)(4 * sizeof(float)));
+        glEnableVertexAttribArray(3);
+        glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, stride, (const void*)(8 * sizeof(float)));
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        glBindVertexArray(0);
+
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
         if (glGetError() != GL_NO_ERROR) {
             error = "OpenGL error during initialization";
@@ -196,7 +273,44 @@ public:
         glDrawArrays(GL_TRIANGLES, 0, 3);
     }
 
+    void beginOverlay(int width, int height) override {
+        overlayWidth_ = width > 0 ? width : 1;
+        overlayHeight_ = height > 0 ? height : 1;
+        overlayVertices_.clear();
+        batchTexture_ = 0;
+    }
+
+    void drawRect(float x, float y, float w, float h, const Color& color) override {
+        pushQuad(x, y, w, h, 0.0f, 0.0f, 0.0f, 0.0f, color, 0.0f);
+    }
+
+    TextureHandle createTexture(int width, int height, const unsigned char* rgbaPixels) override {
+        GLuint texture = 0;
+        glGenTextures(1, &texture);
+        glBindTexture(GL_TEXTURE_2D, texture);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgbaPixels);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        return texture;
+    }
+
+    void destroyTexture(TextureHandle texture) override {
+        GLuint t = texture;
+        glDeleteTextures(1, &t);
+    }
+
+    void drawTexturedRect(TextureHandle texture, float x, float y, float w, float h,
+                          float u0, float v0, float u1, float v1) override {
+        if (texture != batchTexture_ && !overlayVertices_.empty()) flushOverlay();
+        if (overlayVertices_.empty()) batchTexture_ = texture;
+        pushQuad(x, y, w, h, u0, v0, u1, v1, Color{1.0f, 1.0f, 1.0f, 1.0f}, 1.0f);
+    }
+
     void endFrame(GLFWwindow* window) override {
+        flushOverlay();
         glfwSwapBuffers(window);
         if (glGetError() != GL_NO_ERROR) error_ = true;
     }
@@ -204,9 +318,54 @@ public:
     bool hasError() const override { return error_; }
 
 private:
+    void pushVertex(float x, float y, float u, float v, const Color& color, float useTexture) {
+        const float clipX = (x / (float)overlayWidth_) * 2.0f - 1.0f;
+        const float clipY = 1.0f - (y / (float)overlayHeight_) * 2.0f;
+        overlayVertices_.push_back(clipX);
+        overlayVertices_.push_back(clipY);
+        overlayVertices_.push_back(u);
+        overlayVertices_.push_back(v);
+        overlayVertices_.push_back(color.r);
+        overlayVertices_.push_back(color.g);
+        overlayVertices_.push_back(color.b);
+        overlayVertices_.push_back(color.a);
+        overlayVertices_.push_back(useTexture);
+    }
+
+    void pushQuad(float x, float y, float w, float h,
+                  float u0, float v0, float u1, float v1, const Color& color, float useTexture) {
+        pushVertex(x, y, u0, v0, color, useTexture);
+        pushVertex(x + w, y, u1, v0, color, useTexture);
+        pushVertex(x + w, y + h, u1, v1, color, useTexture);
+        pushVertex(x, y, u0, v0, color, useTexture);
+        pushVertex(x + w, y + h, u1, v1, color, useTexture);
+        pushVertex(x, y + h, u0, v1, color, useTexture);
+    }
+
+    void flushOverlay() {
+        if (overlayVertices_.empty()) return;
+        glUseProgram(overlayProgram_);
+        glBindVertexArray(overlayVao_);
+        glBindBuffer(GL_ARRAY_BUFFER, overlayVbo_);
+        glBufferData(GL_ARRAY_BUFFER,
+                     (GLsizeiptr)(overlayVertices_.size() * sizeof(float)),
+                     overlayVertices_.data(), GL_DYNAMIC_DRAW);
+        if (batchTexture_ != 0) glBindTexture(GL_TEXTURE_2D, batchTexture_);
+        glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(overlayVertices_.size() / floatsPerVertex));
+        overlayVertices_.clear();
+        batchTexture_ = 0;
+    }
+
     GLuint program_ = 0;
     GLuint vao_ = 0;
     GLuint vbo_ = 0;
+    GLuint overlayProgram_ = 0;
+    GLuint overlayVao_ = 0;
+    GLuint overlayVbo_ = 0;
+    int overlayWidth_ = 1;
+    int overlayHeight_ = 1;
+    std::vector<float> overlayVertices_;
+    GLuint batchTexture_ = 0;
     bool error_ = false;
 };
 

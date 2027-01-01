@@ -4,7 +4,7 @@ Motor + editor de jogos 2D nativo (luta e plataforma) para Windows e Linux, em C
 
 ## Status
 
-Fase 1 — RHI (`IRenderBackend`) + backend OpenGL 3.3 com loader proprio e smoke test (`--smoke-test`, executa no CI Linux via xvfb+Mesa).
+Fase 2 — Orange UI: immediate-mode custom desenhado via RHI (panels arrastaveis com docking nas bordas, botoes, texto via stb_truetype, drag-and-drop de arquivos). Smoke test atualizado.
 
 ## Build
 
