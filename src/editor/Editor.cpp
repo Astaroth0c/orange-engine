@@ -141,7 +141,7 @@ bool Editor::saveProject(const std::string& path) {
     ProjectData data;
     for (const AssetEntry& a : assets_) data.assets.push_back(ProjectData::AssetRecord{a.name, a.path});
     for (const Entity& e : entities_) {
-        data.entities.push_back(ProjectData::EntityRecord{e.asset, e.x, e.y, e.rotation, e.scale, e.animation, e.special, e.health});
+        data.entities.push_back(ProjectData::EntityRecord{e.asset, e.x, e.y, e.rotation, e.scale, e.animation, e.special, e.health, e.aiControlled});
     }
     data.animations = animations_;
     data.superBackground.clip = fx_.clipName();
@@ -184,6 +184,7 @@ bool Editor::loadProject(const std::string& path) {
         entity.special = e.special;
         entity.specialTriggered = false;
         entity.health = e.health;
+        entity.aiControlled = e.aiControlled;
     }
     projectPath_ = path;
     statusMessage_ = "Projeto carregado: " + path;
@@ -260,6 +261,26 @@ void Editor::updateCombat(float dt) {
             }
         }
         if (e.attackTime > 0.3f) e.attackTime = -1.0f;
+    }
+}
+
+void Editor::updateAI(float dt) {
+    if (!playMode_ || playerEntity_ < 0 || playerEntity_ >= (int)entities_.size()) return;
+    Entity& player = entities_[playerEntity_];
+    for (size_t i = 0; i < entities_.size(); ++i) {
+        Entity& e = entities_[i];
+        if ((int)i == playerEntity_ || !e.aiControlled) continue;
+        if (e.aiCooldown > 0.0f) e.aiCooldown -= dt;
+        if (e.health <= 0 || e.hitstunTime > 0.0f || e.attackTime >= 0.0f) continue;
+        const float dx = player.x - e.x;
+        const float distance = std::abs(dx);
+        if (distance > 1.0f) e.facing = dx > 0.0f ? 1.0f : -1.0f;
+        if (distance > 70.0f) {
+            e.x += e.facing * 120.0f * dt;
+        } else if (e.aiCooldown <= 0.0f) {
+            performAttack((int)i);
+            e.aiCooldown = 0.6f;
+        }
     }
 }
 
@@ -498,6 +519,10 @@ void Editor::buildUI(const orange::ui::MouseState& mouse, int width, int height)
         if (ui_->button("sp.clear", "Limpar especial", cr.x + 8.0f, cy + 2.0f, cr.w - 16.0f, 28.0f)) {
             e.special.animation = "";
             e.specialTriggered = false;
+        }
+        if (ui_->button("sp.ai", e.aiControlled ? "IA: On" : "IA: Off",
+                        cr.x + 8.0f, cr.y + 380.0f, cr.w - 16.0f, 28.0f)) {
+            e.aiControlled = !e.aiControlled;
         }
         cy += 34.0f;
         char triggerBuffer[32];

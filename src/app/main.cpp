@@ -336,6 +336,62 @@ bool runAudioPipeline() {
     return ok;
 }
 
+bool runAIPipeline(orange::render::IRenderBackend* backend, orange::ui::UI& ui) {
+    using namespace orange::assets;
+
+    Image img;
+    img.width = 32;
+    img.height = 32;
+    img.rgba.assign(32 * 32 * 4, 0);
+    for (int i = 0; i < 32 * 32; ++i) {
+        img.rgba[i * 4 + 1] = 255;
+        img.rgba[i * 4 + 3] = 255;
+    }
+    const std::string imgPath = "smoke_ai_asset.png";
+    const std::string projectPath = "smoke_ai_project.orangeproject";
+    if (!savePNG(imgPath, img)) return false;
+
+    bool ok = false;
+    {
+        orange::editor::Editor editor(backend, &ui);
+        if (editor.importAsset(imgPath) && !editor.assets().empty()) {
+            const std::string name = editor.assets().back().name;
+            editor.spawnEntity(name, 600.0f, 600.0f);
+            editor.spawnEntity(name, 900.0f, 600.0f);
+            editor.entities()[1].aiControlled = true;
+            editor.startPlaytest(1280, 720);
+
+            const float aiXBefore = editor.entities()[1].x;
+            editor.updateAI(0.5f);
+            ok = editor.entities()[1].x < aiXBefore;
+            ok = ok && editor.entities()[0].health == 100;
+
+            editor.entities()[1].x = 650.0f;
+            editor.updateAI(0.1f);
+            editor.updateCombat(0.15f);
+            ok = ok && editor.entities()[0].health == 90;
+
+            if (ok && editor.saveProject(projectPath)) {
+                orange::editor::Editor loaded(backend, &ui);
+                if (loaded.loadProject(projectPath)) {
+                    ok = loaded.entities().size() == 2 && loaded.entities()[1].aiControlled;
+                } else {
+                    ok = false;
+                }
+            } else {
+                ok = false;
+            }
+        }
+    }
+
+    std::remove(imgPath.c_str());
+    std::remove(projectPath.c_str());
+    std::remove((projectPath + ".bak").c_str());
+    orange::log(ok ? orange::LogLevel::Info : orange::LogLevel::Error,
+                ok ? "AI pipeline OK" : "AI pipeline FAILED");
+    return ok;
+}
+
 bool runCombatPipeline(orange::render::IRenderBackend* backend, orange::ui::UI& ui) {
     using namespace orange::assets;
 
@@ -686,7 +742,7 @@ bool runPhysicsPipeline(orange::render::IRenderBackend* backend, orange::ui::UI&
 int main(int argc, char** argv) {
     const bool smokeTest = argc > 1 && std::strcmp(argv[1], "--smoke-test") == 0;
 
-    orange::log(orange::LogLevel::Info, "Orange Engine 0.12.0 (Combat)");
+    orange::log(orange::LogLevel::Info, "Orange Engine 0.13.0 (AI)");
 
     if (glfwInit() != GLFW_TRUE) {
         orange::log(orange::LogLevel::Error, "Failed to initialize glfw");
@@ -766,7 +822,8 @@ int main(int argc, char** argv) {
             const bool fxOk = runFxPipeline(backend, ui, window);
             const bool specialOk = runSpecialPipeline(backend, ui, window);
             const bool combatOk = runCombatPipeline(backend, ui);
-            const bool ok = assetsOk && editorOk && animationOk && physicsOk && audioOk && updaterOk && fxOk && specialOk && combatOk && !backend->hasError();
+            const bool aiOk = runAIPipeline(backend, ui);
+            const bool ok = assetsOk && editorOk && animationOk && physicsOk && audioOk && updaterOk && fxOk && specialOk && combatOk && aiOk && !backend->hasError();
             orange::log(ok ? orange::LogLevel::Info : orange::LogLevel::Error,
                         ok ? "SMOKE TEST OK" : "SMOKE TEST FAILED");
             exitCode = ok ? 0 : 1;
@@ -798,6 +855,7 @@ int main(int argc, char** argv) {
                     editor.updatePlaytest(dt, moveDir, gJumpQueued);
                     gJumpQueued = false;
                     editor.updateCombat(dt);
+                    editor.updateAI(dt);
                 } else if (!gDroppedFiles.empty()) {
                     editor.handleFilesDropped(gDroppedFiles, mouse.x, mouse.y);
                     gDroppedFiles.clear();
