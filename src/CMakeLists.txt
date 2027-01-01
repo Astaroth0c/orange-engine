@@ -10,5 +10,17 @@ target_include_directories(orange_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(orange_ui PRIVATE ${CMAKE_BINARY_DIR}/deps)
 target_link_libraries(orange_ui PUBLIC orange_render)
 
+add_library(orange_assets assets/Image.cpp assets/Sprite.cpp assets/Atlas.cpp)
+target_include_directories(orange_assets PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(orange_assets PRIVATE ${CMAKE_BINARY_DIR}/deps)
+target_link_libraries(orange_assets PUBLIC orange_render)
+
+if(ORANGE_WITH_OPENCV)
+    find_package(OpenCV REQUIRED COMPONENTS imgcodecs imgproc)
+    target_compile_definitions(orange_assets PRIVATE ORANGE_WITH_OPENCV)
+    target_include_directories(orange_assets PRIVATE ${OpenCV_INCLUDE_DIRS})
+    target_link_libraries(orange_assets PRIVATE ${OpenCV_LIBS})
+endif()
+
 add_executable(orange_engine app/main.cpp)
-target_link_libraries(orange_engine PRIVATE orange_core orange_render orange_ui glfw)
+target_link_libraries(orange_engine PRIVATE orange_core orange_render orange_ui orange_assets glfw)
