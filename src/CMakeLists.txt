@@ -41,5 +41,9 @@ if(ORANGE_WITH_OPENCV)
     target_link_libraries(orange_assets PRIVATE ${OpenCV_LIBS})
 endif()
 
+add_library(orange_updater updater/Updater.cpp)
+target_include_directories(orange_updater PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(orange_updater PRIVATE ${CMAKE_BINARY_DIR}/deps)
+
 add_executable(orange_engine app/main.cpp)
-target_link_libraries(orange_engine PRIVATE orange_core orange_render orange_ui orange_assets orange_editor orange_audio glfw)
+target_link_libraries(orange_engine PRIVATE orange_core orange_render orange_ui orange_assets orange_editor orange_audio orange_updater glfw)

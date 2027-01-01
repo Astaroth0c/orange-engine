@@ -1,0 +1,7 @@
+Package: orange-engine
+Version: 0.9.0
+Section: games
+Priority: optional
+Architecture: amd64
+Maintainer: Astaroth0c
+Description: Orange Engine - motor e editor de jogos 2D
