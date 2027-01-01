@@ -4,7 +4,7 @@ Motor + editor de jogos 2D nativo (luta e plataforma) para Windows e Linux, em C
 
 ## Status
 
-Fase 0 — fundação: CMake, Orange Core (log, math), janela via glfw e CI.
+Fase 1 — RHI (`IRenderBackend`) + backend OpenGL 3.3 com loader proprio e smoke test (`--smoke-test`, executa no CI Linux via xvfb+Mesa).
 
 ## Build
 
