@@ -1,0 +1,54 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  installers:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libopencv-dev rpm
+      - name: Install Inno Setup (Windows)
+        if: runner.os == 'Windows'
+        run: winget install -e --id InnoSetup.InnoSetup
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release ${{ runner.os == 'Linux' && '-DORANGE_WITH_OPENCV=ON' || '' }}
+      - name: Build
+        run: cmake --build build --config Release
+      - name: Package deb (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p dist package/usr/bin package/DEBIAN
+          cp build/src/orange_engine package/usr/bin/
+          cp packaging/debian/control package/DEBIAN/control
+          dpkg-deb --build package dist/orange-engine.deb
+      - name: Package installer (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          mkdir dist
+          iscc packaging/orange_engine.iss
+          move orange-engine-setup.exe dist\
+      - name: Generate manifest
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [ "${{ runner.os }}" == "Linux" ]; then
+            FILE="dist/orange-engine.deb"
+          else
+            FILE="dist/orange-engine-setup.exe"
+          fi
+          HASH=$(sha256sum "$FILE" | cut -d' ' -f1)
+          printf '{"version":"%s","url":"https://github.com/Astaroth0c/orange-engine/releases/download/%s/%s","sha256":"%s"}' "$VERSION" "$GITHUB_REF_NAME" "$(basename "$FILE")" "$HASH" > dist/release.json
+      - name: Upload release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*

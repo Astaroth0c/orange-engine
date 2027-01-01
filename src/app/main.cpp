@@ -11,11 +11,13 @@
 #include "physics/Physics.hpp"
 #include "render/RenderBackend.hpp"
 #include "ui/UI.hpp"
+#include "updater/Updater.hpp"
 
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -333,6 +335,59 @@ bool runAudioPipeline() {
     return ok;
 }
 
+bool runUpdaterPipeline() {
+    using namespace orange::updater;
+    bool ok = true;
+    ok = ok && compareVersion("0.8.0", "0.9.0") < 0;
+    ok = ok && compareVersion("0.9.0", "0.9.0") == 0;
+    ok = ok && compareVersion("0.10.0", "0.9.0") > 0;
+    ok = ok && compareVersion("1.0.0", "0.9.9") > 0;
+
+    const std::string manifest =
+        "{\"version\":\"0.9.0\",\"url\":\"https://example.com/orange-engine.zip\",\"sha256\":\"abc123\"}";
+    std::string error;
+    const UpdatePlan plan = planUpdate("0.8.0", manifest, error);
+    ok = ok && plan.available && plan.release.version == "0.9.0";
+    const UpdatePlan noPlan = planUpdate("0.9.0", manifest, error);
+    ok = ok && !noPlan.available;
+
+    const std::string abcPath = "smoke_sha_abc.txt";
+    {
+        std::ofstream file(abcPath, std::ios::binary);
+        file << "abc";
+    }
+    const std::string hash = sha256File(abcPath, error);
+    ok = ok && hash == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    ok = ok && validateSha256File(abcPath, hash, error);
+    ok = ok && !validateSha256File(abcPath,
+        "0000000000000000000000000000000000000000000000000000000000000000", error);
+
+    const std::string targetPath = "smoke_target.bin";
+    const std::string stagedPath = "smoke_staged.bin";
+    {
+        std::ofstream file(targetPath, std::ios::binary);
+        file << "old";
+    }
+    {
+        std::ofstream file(stagedPath, std::ios::binary);
+        file << "new";
+    }
+    const std::string stagedHash = sha256File(stagedPath, error);
+    ok = ok && applyUpdate(stagedPath, targetPath, stagedHash, error);
+    std::ifstream check(targetPath, std::ios::binary);
+    const std::string content((std::istreambuf_iterator<char>(check)),
+                              std::istreambuf_iterator<char>());
+    ok = ok && content == "new";
+
+    std::remove(abcPath.c_str());
+    std::remove(targetPath.c_str());
+    std::remove((targetPath + ".bak").c_str());
+
+    orange::log(ok ? orange::LogLevel::Info : orange::LogLevel::Error,
+                ok ? "Updater pipeline OK" : "Updater pipeline FAILED");
+    return ok;
+}
+
 bool runPhysicsPipeline(orange::render::IRenderBackend* backend, orange::ui::UI& ui,
                         GLFWwindow* window) {
     using namespace orange::physics;
@@ -404,7 +459,7 @@ bool runPhysicsPipeline(orange::render::IRenderBackend* backend, orange::ui::UI&
 int main(int argc, char** argv) {
     const bool smokeTest = argc > 1 && std::strcmp(argv[1], "--smoke-test") == 0;
 
-    orange::log(orange::LogLevel::Info, "Orange Engine 0.8.0 (Fase 7)");
+    orange::log(orange::LogLevel::Info, "Orange Engine 0.9.0 (Fase 8)");
 
     if (glfwInit() != GLFW_TRUE) {
         orange::log(orange::LogLevel::Error, "Failed to initialize glfw");
@@ -480,7 +535,8 @@ int main(int argc, char** argv) {
             const bool animationOk = runAnimationPipeline(backend, ui, window);
             const bool physicsOk = runPhysicsPipeline(backend, ui, window);
             const bool audioOk = runAudioPipeline();
-            const bool ok = assetsOk && editorOk && animationOk && physicsOk && audioOk && !backend->hasError();
+            const bool updaterOk = runUpdaterPipeline();
+            const bool ok = assetsOk && editorOk && animationOk && physicsOk && audioOk && updaterOk && !backend->hasError();
             orange::log(ok ? orange::LogLevel::Info : orange::LogLevel::Error,
                         ok ? "SMOKE TEST OK" : "SMOKE TEST FAILED");
             exitCode = ok ? 0 : 1;

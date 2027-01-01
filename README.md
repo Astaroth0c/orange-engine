@@ -4,7 +4,7 @@ Motor + editor de jogos 2D nativo (luta e plataforma) para Windows e Linux, em C
 
 ## Status
 
-Fase 7 — Orange Audio: IAudioEngine + miniaudio (samples, volume master), hooks de som no editor (click, import, jump) com arquivos em sounds/. Smoke test valida decodificacao de WAV gerado e playback quando ha device.
+Fase 8 — Orange Updater: modulo de update (semver, manifest JSON, SHA-256 proprio, validacao e aplicacao com backup) + download via curl; CI de release gera instaladores (Inno Setup no Windows, deb no Linux) e manifest release.json a cada tag v*.
 
 ## Build
 

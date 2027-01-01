@@ -1,0 +1,13 @@
+[Setup]
+AppName=Orange Engine
+AppVersion=0.9.0
+DefaultDirName={autopf}\OrangeEngine
+OutputDir=.
+OutputBaseFilename=orange-engine-setup
+ArchitecturesInstallIn64BitMode=x64
+
+[Files]
+Source: build\src\Release\orange_engine.exe; DestDir: {app}
+
+[Icons]
+Name: {autodesktop}\Orange Engine; Filename: {app}\orange_engine.exe
