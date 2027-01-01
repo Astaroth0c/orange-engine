@@ -1,10 +1,14 @@
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
+#include "assets/Atlas.hpp"
+#include "assets/Image.hpp"
+#include "assets/Sprite.hpp"
 #include "core/Log.hpp"
 #include "render/RenderBackend.hpp"
 #include "ui/UI.hpp"
 
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <string>
@@ -40,7 +44,7 @@ std::string findFont(int argc, char** argv) {
 
 void buildDemoUI(orange::ui::UI& ui) {
     ui.panel("demo", "Orange Engine UI", 40.0f, 40.0f, 340.0f, 280.0f);
-    ui.text(56.0f, 76.0f, "Fase 2 - UI custom", 0.8f);
+    ui.text(56.0f, 76.0f, "Fase 3 - Assets", 0.8f);
     if (ui.button("btn", "Clique aqui", 56.0f, 116.0f, 160.0f, 40.0f)) {
         orange::log(orange::LogLevel::Info, "UI button clicked");
     }
@@ -51,12 +55,76 @@ void buildDemoUI(orange::ui::UI& ui) {
     }
 }
 
+bool runAssetPipeline(orange::render::IRenderBackend* backend, GLFWwindow* window) {
+    using namespace orange::assets;
+
+    Image sheet;
+    sheet.width = 64;
+    sheet.height = 64;
+    sheet.rgba.assign(64 * 64 * 4, 0);
+    const unsigned char colors[4][4] = {
+        {255, 80, 20, 255}, {20, 200, 80, 255}, {40, 100, 255, 255}, {255, 220, 40, 255},
+    };
+    for (int q = 0; q < 4; ++q) {
+        const int qx = (q % 2) * 32;
+        const int qy = (q / 2) * 32;
+        for (int y = 4; y < 28; ++y) {
+            for (int x = 4; x < 28; ++x) {
+                const int dst = ((qy + y) * 64 + (qx + x)) * 4;
+                for (int c = 0; c < 4; ++c) sheet.rgba[dst + c] = colors[q][c];
+            }
+        }
+    }
+
+    const std::string tempPath = "smoke_spritesheet.png";
+    if (!savePNG(tempPath, sheet)) {
+        orange::log(orange::LogLevel::Error, "Asset pipeline: falha ao salvar PNG temporario");
+        return false;
+    }
+    Image loaded;
+    std::string error;
+    const bool loadOk = loadImage(tempPath, loaded, error);
+    std::remove(tempPath.c_str());
+    if (!loadOk) {
+        orange::log(orange::LogLevel::Error, "Asset pipeline: falha ao importar: " + error);
+        return false;
+    }
+
+    const std::vector<SpriteFrame> grid = sliceGrid(loaded, 2, 2);
+    std::vector<SpriteFrame> trimmed;
+    for (const SpriteFrame& f : grid) trimmed.push_back(trimFrame(loaded, f));
+    const AtlasResult atlas = packAtlas(loaded, trimmed);
+    if (atlas.image.width == 0 || atlas.frames.empty()) {
+        orange::log(orange::LogLevel::Error, "Asset pipeline: falha no pack de atlas");
+        return false;
+    }
+
+    const orange::render::TextureHandle texture =
+        backend->createTexture(atlas.image.width, atlas.image.height, atlas.image.rgba.data());
+
+    backend->beginFrame({});
+    int width = 0;
+    int height = 0;
+    glfwGetFramebufferSize(window, &width, &height);
+    backend->beginOverlay(width, height);
+    backend->drawTexturedRect(texture, 400.0f, 40.0f,
+                              atlas.image.width * 2.0f, atlas.image.height * 2.0f,
+                              0.0f, 0.0f, 1.0f, 1.0f);
+    backend->endFrame(window);
+    backend->destroyTexture(texture);
+
+    orange::log(orange::LogLevel::Info,
+                "Asset pipeline OK: " + std::to_string(atlas.frames.size()) + " frames, atlas " +
+                std::to_string(atlas.image.width) + "x" + std::to_string(atlas.image.height));
+    return true;
+}
+
 }
 
 int main(int argc, char** argv) {
     const bool smokeTest = argc > 1 && std::strcmp(argv[1], "--smoke-test") == 0;
 
-    orange::log(orange::LogLevel::Info, "Orange Engine 0.3.0 (Fase 2)");
+    orange::log(orange::LogLevel::Info, "Orange Engine 0.4.0 (Fase 3)");
 
     if (glfwInit() != GLFW_TRUE) {
         orange::log(orange::LogLevel::Error, "Failed to initialize glfw");
@@ -111,7 +179,8 @@ int main(int argc, char** argv) {
 
         if (smokeTest) {
             renderFrame({});
-            const bool ok = !backend->hasError();
+            const bool assetsOk = runAssetPipeline(backend, window);
+            const bool ok = assetsOk && !backend->hasError();
             orange::log(ok ? orange::LogLevel::Info : orange::LogLevel::Error,
                         ok ? "SMOKE TEST OK" : "SMOKE TEST FAILED");
             exitCode = ok ? 0 : 1;

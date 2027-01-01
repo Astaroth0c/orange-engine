@@ -4,7 +4,7 @@ Motor + editor de jogos 2D nativo (luta e plataforma) para Windows e Linux, em C
 
 ## Status
 
-Fase 2 — Orange UI: immediate-mode custom desenhado via RHI (panels arrastaveis com docking nas bordas, botoes, texto via stb_truetype, drag-and-drop de arquivos). Smoke test atualizado.
+Fase 3 — Orange Assets: importacao de imagens (stb_image + OpenCV opcional para formatos extras), fatiamento de spritesheets, trim de transparencias e pack de atlas. Smoke test valida o pipeline completo.
 
 ## Build
 
