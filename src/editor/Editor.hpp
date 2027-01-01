@@ -2,6 +2,7 @@
 
 #include "animation/Animation.hpp"
 #include "audio/Audio.hpp"
+#include "fx/FX.hpp"
 #include "physics/CharacterController.hpp"
 #include "physics/Physics.hpp"
 #include "render/RenderBackend.hpp"
@@ -62,6 +63,10 @@ public:
     void stopPlaytest();
     void updatePlaytest(float dt, float moveDir, bool jump);
     void setAudioEngine(orange::audio::IAudioEngine* audio) { audio_ = audio; }
+    void triggerSuperBackground() { fx_.trigger(); }
+    void triggerSuperBackgroundEnd() { fx_.triggerEnd(); }
+    orange::fx::SuperBackgroundSystem& fx() { return fx_; }
+    const orange::fx::SuperBackgroundSystem& fx() const { return fx_; }
 
     std::vector<Entity>& entities() { return entities_; }
     const std::vector<Entity>& entities() const { return entities_; }
@@ -80,6 +85,7 @@ private:
     orange::ui::UI* ui_;
     orange::audio::IAudioEngine* audio_ = nullptr;
     std::map<std::string, orange::audio::SoundHandle> sounds_;
+    orange::fx::SuperBackgroundSystem fx_;
     std::vector<AssetEntry> assets_;
     std::vector<Entity> entities_;
     std::vector<orange::animation::AnimationClip> animations_;
@@ -101,6 +107,7 @@ private:
     orange::ui::Rect groundRect_;
     orange::ui::Rect browserRect_{16.0f, 16.0f, 240.0f, 300.0f};
     orange::ui::Rect animationRect_{268.0f, 16.0f, 240.0f, 300.0f};
+    orange::ui::Rect superBgRect_{520.0f, 16.0f, 240.0f, 300.0f};
     orange::ui::Rect projectRect_{16.0f, 328.0f, 240.0f, 200.0f};
     std::string projectPath_ = "meu_projeto.orangeproject";
     std::string statusMessage_;

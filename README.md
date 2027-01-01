@@ -4,7 +4,7 @@ Motor + editor de jogos 2D nativo (luta e plataforma) para Windows e Linux, em C
 
 ## Status
 
-Fase 8 — Orange Updater: modulo de update (semver, manifest JSON, SHA-256 proprio, validacao e aplicacao com backup) + download via curl; CI de release gera instaladores (Inno Setup no Windows, deb no Linux) e manifest release.json a cada tag v*.
+Fases 1-8 completas (fundacao, RHI, UI, assets, editor, animacao, fisica, audio, updater). Super Background (orange_fx): camada fullscreen animada com super freeze e triggers no playtest, painel no editor e persistencia JSON.
 
 ## Build
 

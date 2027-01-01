@@ -29,10 +29,13 @@ if(UNIX)
     target_link_libraries(orange_audio PRIVATE ${CMAKE_DL_LIBS} pthread m)
 endif()
 
+add_library(orange_fx fx/FX.cpp)
+target_include_directories(orange_fx PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+
 add_library(orange_editor editor/Editor.cpp editor/Project.cpp)
 target_include_directories(orange_editor PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(orange_editor PRIVATE ${CMAKE_BINARY_DIR}/deps)
-target_link_libraries(orange_editor PUBLIC orange_assets orange_ui orange_animation orange_physics orange_audio)
+target_link_libraries(orange_editor PUBLIC orange_assets orange_ui orange_animation orange_physics orange_audio orange_updater orange_fx)
 
 if(ORANGE_WITH_OPENCV)
     find_package(OpenCV REQUIRED COMPONENTS imgcodecs imgproc)

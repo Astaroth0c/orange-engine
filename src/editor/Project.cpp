@@ -27,6 +27,9 @@ bool saveProjectFile(const std::string& path, const ProjectData& data, std::stri
         }
         j["animations"].push_back({{"name", clip.name}, {"loop", clip.loop}, {"frames", frames}});
     }
+    j["superBackground"] = {{"clip", data.superBackground.clip},
+                            {"freezeDuration", data.superBackground.freezeDuration},
+                            {"enabled", data.superBackground.enabled}};
     std::ofstream file(path);
     if (!file) {
         error = "Nao foi possivel salvar o projeto: " + path;
@@ -68,6 +71,12 @@ bool loadProjectFile(const std::string& path, ProjectData& out, std::string& err
                     f["duration"].get<float>()});
             }
             out.animations.push_back(animation);
+        }
+        if (j.contains("superBackground")) {
+            const auto& sb = j["superBackground"];
+            out.superBackground.clip = sb["clip"].get<std::string>();
+            out.superBackground.freezeDuration = sb["freezeDuration"].get<float>();
+            out.superBackground.enabled = sb["enabled"].get<bool>();
         }
         return true;
     } catch (const std::exception& ex) {

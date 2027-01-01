@@ -4,6 +4,7 @@
 #include "editor/Project.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <fstream>
 
 namespace orange::editor {
@@ -50,6 +51,7 @@ void Editor::clearAll() {
     animations_.clear();
     selected_ = -1;
     selectedClip_ = -1;
+    fx_.triggerEnd();
 }
 
 void Editor::playSound(const std::string& name) {
@@ -141,6 +143,9 @@ bool Editor::saveProject(const std::string& path) {
         data.entities.push_back(ProjectData::EntityRecord{e.asset, e.x, e.y, e.rotation, e.scale, e.animation});
     }
     data.animations = animations_;
+    data.superBackground.clip = fx_.clipName();
+    data.superBackground.freezeDuration = fx_.freezeDuration();
+    data.superBackground.enabled = fx_.enabled();
     std::string error;
     if (!saveProjectFile(path, data, error)) {
         statusMessage_ = error;
@@ -165,6 +170,9 @@ bool Editor::loadProject(const std::string& path) {
     for (const orange::animation::AnimationClip& clip : data.animations) {
         animations_.push_back(clip);
     }
+    fx_.setClip(data.superBackground.clip);
+    fx_.setFreezeDuration(data.superBackground.freezeDuration);
+    fx_.setEnabled(data.superBackground.enabled);
     for (const ProjectData::EntityRecord& e : data.entities) {
         if (findAsset(e.asset) == nullptr) continue;
         spawnEntity(e.asset, e.x, e.y);
@@ -230,13 +238,32 @@ void Editor::renderScene(int width, int height, float dt) {
     if (playMode_) {
         backend_->drawRect(groundRect_.x, groundRect_.y, groundRect_.w, groundRect_.h, groundColor);
     }
+    if (fx_.backgroundActive()) {
+        orange::animation::AnimationClip* clip = findClip(fx_.clipName());
+        if (clip != nullptr && !clip->frames.empty()) {
+            const int index = orange::animation::sampleClip(*clip, fx_.backgroundTime());
+            if (index >= 0) {
+                const orange::animation::AnimFrame& f = clip->frames[index];
+                AssetEntry* asset = findAsset(f.asset);
+                if (asset != nullptr) {
+                    const float u0 = (float)f.srcX / (float)asset->width;
+                    const float v0 = (float)f.srcY / (float)asset->height;
+                    const float u1 = (float)(f.srcX + f.srcW) / (float)asset->width;
+                    const float v1 = (float)(f.srcY + f.srcH) / (float)asset->height;
+                    backend_->drawTexturedRect(asset->texture, 0.0f, 0.0f, (float)width, (float)height,
+                                               u0, v0, u1, v1);
+                }
+            }
+        }
+    }
+    const float entityDt = (playMode_ && fx_.freezeActive()) ? 0.0f : dt;
     for (Entity& e : entities_) {
         AssetEntry* asset = findAsset(e.asset);
         if (asset == nullptr) continue;
         if (!e.animation.empty()) {
             orange::animation::AnimationClip* clip = findClip(e.animation);
             if (clip != nullptr && !clip->frames.empty()) {
-                e.animTime += dt;
+                e.animTime += entityDt;
                 const int index = orange::animation::sampleClip(*clip, e.animTime);
                 if (index >= 0) drawEntityFrame(asset, clip->frames[index], e);
                 continue;
@@ -343,6 +370,42 @@ void Editor::buildUI(const orange::ui::MouseState& mouse, int width, int height)
         }
     }
 
+    const orange::ui::Rect& sr = superBgRect_;
+    ui_->rectangle(sr.x, sr.y, sr.w, sr.h, panelBg);
+    ui_->rectangle(sr.x, sr.y, sr.w, 24.0f, titleBg);
+    ui_->text(sr.x + 8.0f, sr.y + 2.0f, "Super BG", 0.6f);
+    float superY = sr.y + 32.0f;
+    for (int i = 0; i < (int)animations_.size(); ++i) {
+        const orange::ui::Rect row{sr.x + 8.0f, superY, sr.w - 16.0f, 22.0f};
+        const bool hover = orange::ui::contains(row, mouse.x, mouse.y);
+        if (hover) ui_->rectangle(row.x, row.y, row.w, row.h, rowHover);
+        if (animations_[i].name == fx_.clipName()) ui_->rectangle(row.x, row.y, row.w, row.h, rowSelected);
+        ui_->text(row.x + 4.0f, row.y + 2.0f, animations_[i].name, 0.5f);
+        if (hover && mouse.leftPressed) fx_.setClip(animations_[i].name);
+        superY += 26.0f;
+    }
+    char freezeBuffer[32];
+    std::snprintf(freezeBuffer, sizeof(freezeBuffer), "Freeze: %.1fs", fx_.freezeDuration());
+    ui_->text(sr.x + 8.0f, superY + 4.0f, freezeBuffer, 0.5f);
+    if (ui_->button("fxminus", "-", sr.x + 8.0f, superY + 24.0f, 32.0f, 28.0f)) {
+        float duration = fx_.freezeDuration() - 0.1f;
+        if (duration < 0.1f) duration = 0.1f;
+        fx_.setFreezeDuration(duration);
+    }
+    if (ui_->button("fxplus", "+", sr.x + 44.0f, superY + 24.0f, 32.0f, 28.0f)) {
+        float duration = fx_.freezeDuration() + 0.1f;
+        if (duration > 3.0f) duration = 3.0f;
+        fx_.setFreezeDuration(duration);
+    }
+    if (ui_->button("fxtoggle", fx_.enabled() ? "Desativar" : "Ativar",
+                    sr.x + 84.0f, superY + 24.0f, sr.w - 92.0f, 28.0f)) {
+        fx_.setEnabled(!fx_.enabled());
+    }
+    if (ui_->button("fx.test", "Testar Super BG", sr.x + 8.0f, superY + 60.0f, sr.w - 16.0f, 32.0f)) {
+        if (!playMode_) startPlaytest(width, height);
+        fx_.trigger();
+    }
+
     ui_->rectangle(projectRect_.x, projectRect_.y, projectRect_.w, projectRect_.h, panelBg);
     ui_->rectangle(projectRect_.x, projectRect_.y, projectRect_.w, 24.0f, titleBg);
     ui_->text(projectRect_.x + 8.0f, projectRect_.y + 2.0f, "Projeto", 0.6f);
@@ -370,7 +433,8 @@ void Editor::buildUI(const orange::ui::MouseState& mouse, int width, int height)
 
     const bool overPanels = orange::ui::contains(browserRect_, mouse.x, mouse.y) ||
                             orange::ui::contains(projectRect_, mouse.x, mouse.y) ||
-                            orange::ui::contains(animationRect_, mouse.x, mouse.y);
+                            orange::ui::contains(animationRect_, mouse.x, mouse.y) ||
+                            orange::ui::contains(superBgRect_, mouse.x, mouse.y);
     if (mouse.leftPressed && !overPanels && !draggingFromBrowser_ && !playMode_) {
         selected_ = -1;
         for (int i = (int)entities_.size() - 1; i >= 0; --i) {
@@ -444,6 +508,8 @@ void Editor::stopPlaytest() {
 
 void Editor::updatePlaytest(float dt, float moveDir, bool jump) {
     if (!playMode_ || world_ == nullptr || controller_ == nullptr) return;
+    fx_.update(dt);
+    if (fx_.freezeActive()) return;
     controller_->move(moveDir);
     if (jump) {
         const bool wasGrounded = world_->getBody(playerBodyId_).grounded;
