@@ -18,10 +18,14 @@ target_link_libraries(orange_assets PUBLIC orange_render)
 add_library(orange_animation animation/Animation.cpp)
 target_include_directories(orange_animation PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
+add_library(orange_physics physics/Physics.cpp physics/CharacterController.cpp)
+target_include_directories(orange_physics PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(orange_physics PUBLIC orange_core)
+
 add_library(orange_editor editor/Editor.cpp editor/Project.cpp)
 target_include_directories(orange_editor PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(orange_editor PRIVATE ${CMAKE_BINARY_DIR}/deps)
-target_link_libraries(orange_editor PUBLIC orange_assets orange_ui orange_animation)
+target_link_libraries(orange_editor PUBLIC orange_assets orange_ui orange_animation orange_physics)
 
 if(ORANGE_WITH_OPENCV)
     find_package(OpenCV REQUIRED COMPONENTS imgcodecs imgproc)
