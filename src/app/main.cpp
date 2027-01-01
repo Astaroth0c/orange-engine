@@ -5,6 +5,7 @@
 #include "assets/Image.hpp"
 #include "assets/Sprite.hpp"
 #include "core/Log.hpp"
+#include "editor/Editor.hpp"
 #include "render/RenderBackend.hpp"
 #include "ui/UI.hpp"
 
@@ -17,9 +18,34 @@
 namespace {
 
 std::vector<std::string> gDroppedFiles;
+orange::editor::Editor* gEditor = nullptr;
 
 void dropCallback(GLFWwindow*, int count, const char** paths) {
     gDroppedFiles.assign(paths, paths + count);
+}
+
+void keyCallback(GLFWwindow*, int key, int, int action, int) {
+    if (action != GLFW_PRESS || gEditor == nullptr) return;
+    using orange::editor::EditorAction;
+    switch (key) {
+        case GLFW_KEY_DELETE:
+            gEditor->onAction(EditorAction::DeleteSelected);
+            break;
+        case GLFW_KEY_R:
+            gEditor->onAction(EditorAction::RotateCW);
+            break;
+        case GLFW_KEY_F:
+            gEditor->onAction(EditorAction::RotateCCW);
+            break;
+        case GLFW_KEY_E:
+            gEditor->onAction(EditorAction::ScaleUp);
+            break;
+        case GLFW_KEY_Q:
+            gEditor->onAction(EditorAction::ScaleDown);
+            break;
+        default:
+            break;
+    }
 }
 
 bool fileExists(const std::string& path) {
@@ -40,19 +66,6 @@ std::string findFont(int argc, char** argv) {
         if (fileExists(candidate)) return candidate;
     }
     return "";
-}
-
-void buildDemoUI(orange::ui::UI& ui) {
-    ui.panel("demo", "Orange Engine UI", 40.0f, 40.0f, 340.0f, 280.0f);
-    ui.text(56.0f, 76.0f, "Fase 3 - Assets", 0.8f);
-    if (ui.button("btn", "Clique aqui", 56.0f, 116.0f, 160.0f, 40.0f)) {
-        orange::log(orange::LogLevel::Info, "UI button clicked");
-    }
-    const std::vector<std::string>& files = ui.droppedFiles();
-    ui.text(56.0f, 176.0f, "Arquivos arrastados: " + std::to_string(files.size()), 0.7f);
-    for (size_t i = 0; i < files.size() && i < 3; ++i) {
-        ui.text(56.0f, 204.0f + (float)i * 20.0f, files[i], 0.5f);
-    }
 }
 
 bool runAssetPipeline(orange::render::IRenderBackend* backend, GLFWwindow* window) {
@@ -90,10 +103,12 @@ bool runAssetPipeline(orange::render::IRenderBackend* backend, GLFWwindow* windo
         return false;
     }
 
-    const std::vector<SpriteFrame> grid = sliceGrid(loaded, 2, 2);
-    std::vector<SpriteFrame> trimmed;
-    for (const SpriteFrame& f : grid) trimmed.push_back(trimFrame(loaded, f));
-    const AtlasResult atlas = packAtlas(loaded, trimmed);
+    const std::vector<orange::assets::SpriteFrame> grid = orange::assets::sliceGrid(loaded, 2, 2);
+    std::vector<orange::assets::SpriteFrame> trimmed;
+    for (const orange::assets::SpriteFrame& f : grid) {
+        trimmed.push_back(orange::assets::trimFrame(loaded, f));
+    }
+    const orange::assets::AtlasResult atlas = orange::assets::packAtlas(loaded, trimmed);
     if (atlas.image.width == 0 || atlas.frames.empty()) {
         orange::log(orange::LogLevel::Error, "Asset pipeline: falha no pack de atlas");
         return false;
@@ -119,12 +134,59 @@ bool runAssetPipeline(orange::render::IRenderBackend* backend, GLFWwindow* windo
     return true;
 }
 
+bool runEditorPipeline(orange::render::IRenderBackend* backend, orange::ui::UI& ui,
+                       GLFWwindow* window) {
+    using namespace orange::assets;
+
+    Image img;
+    img.width = 32;
+    img.height = 32;
+    img.rgba.assign(32 * 32 * 4, 0);
+    for (int i = 0; i < 32 * 32; ++i) {
+        img.rgba[i * 4 + 0] = 255;
+        img.rgba[i * 4 + 3] = 255;
+    }
+    const std::string imgPath = "smoke_editor_asset.png";
+    const std::string projectPath = "smoke_project.orangeproject";
+    if (!savePNG(imgPath, img)) return false;
+
+    bool ok = false;
+    {
+        orange::editor::Editor editor(backend, &ui);
+        if (editor.importAsset(imgPath) && !editor.assets().empty()) {
+            editor.spawnEntity(editor.assets().back().name, 120.0f, 140.0f);
+            editor.entities()[0].rotation = 45.0f;
+            editor.entities()[0].scale = 1.5f;
+            if (editor.saveProject(projectPath)) {
+                orange::editor::Editor loaded(backend, &ui);
+                if (loaded.loadProject(projectPath)) {
+                    ok = loaded.entities().size() == 1 && loaded.assets().size() == 1 &&
+                         loaded.entities()[0].rotation == 45.0f &&
+                         loaded.entities()[0].scale == 1.5f;
+                    if (ok) {
+                        backend->beginFrame({});
+                        backend->beginOverlay(1280, 720);
+                        loaded.renderScene(1280, 720);
+                        backend->endFrame(window);
+                    }
+                }
+            }
+        }
+    }
+
+    std::remove(imgPath.c_str());
+    std::remove(projectPath.c_str());
+    orange::log(ok ? orange::LogLevel::Info : orange::LogLevel::Error,
+                ok ? "Editor pipeline OK" : "Editor pipeline FAILED");
+    return ok;
+}
+
 }
 
 int main(int argc, char** argv) {
     const bool smokeTest = argc > 1 && std::strcmp(argv[1], "--smoke-test") == 0;
 
-    orange::log(orange::LogLevel::Info, "Orange Engine 0.4.0 (Fase 3)");
+    orange::log(orange::LogLevel::Info, "Orange Engine 0.5.0 (Fase 4)");
 
     if (glfwInit() != GLFW_TRUE) {
         orange::log(orange::LogLevel::Error, "Failed to initialize glfw");
@@ -136,13 +198,14 @@ int main(int argc, char** argv) {
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
     if (smokeTest) glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
 
-    GLFWwindow* window = glfwCreateWindow(1280, 720, "Orange Engine", nullptr, nullptr);
+    GLFWwindow* window = glfwCreateWindow(1280, 720, "Orange Engine Editor", nullptr, nullptr);
     if (window == nullptr) {
         orange::log(orange::LogLevel::Error, "Failed to create window");
         glfwTerminate();
         return 1;
     }
     glfwSetDropCallback(window, dropCallback);
+    glfwSetKeyCallback(window, keyCallback);
 
     orange::render::IRenderBackend* backend = orange::render::createOpenGLBackend();
     std::string error;
@@ -165,22 +228,28 @@ int main(int argc, char** argv) {
             orange::log(orange::LogLevel::Warning, "Font not found; text disabled");
         }
 
+        orange::editor::Editor editor(backend, &ui);
+        gEditor = &editor;
+        if (fileExists("meu_projeto.orangeproject")) {
+            editor.loadProject("meu_projeto.orangeproject");
+        }
+
         auto renderFrame = [&](const orange::ui::MouseState& mouse) {
             backend->beginFrame({});
-            backend->drawSmokeTriangle();
             int width = 0;
             int height = 0;
             glfwGetFramebufferSize(window, &width, &height);
-            ui.setDroppedFiles(gDroppedFiles);
             ui.beginFrame(width, height, mouse);
-            buildDemoUI(ui);
+            editor.renderScene(width, height);
+            editor.buildUI(mouse, width, height);
             backend->endFrame(window);
         };
 
         if (smokeTest) {
             renderFrame({});
             const bool assetsOk = runAssetPipeline(backend, window);
-            const bool ok = assetsOk && !backend->hasError();
+            const bool editorOk = runEditorPipeline(backend, ui, window);
+            const bool ok = assetsOk && editorOk && !backend->hasError();
             orange::log(ok ? orange::LogLevel::Info : orange::LogLevel::Error,
                         ok ? "SMOKE TEST OK" : "SMOKE TEST FAILED");
             exitCode = ok ? 0 : 1;
@@ -199,9 +268,14 @@ int main(int argc, char** argv) {
                 mouse.leftPressed = left && !prevLeft;
                 mouse.leftReleased = !left && prevLeft;
                 prevLeft = left;
+                if (!gDroppedFiles.empty()) {
+                    editor.handleFilesDropped(gDroppedFiles, mouse.x, mouse.y);
+                    gDroppedFiles.clear();
+                }
                 renderFrame(mouse);
             }
         }
+        gEditor = nullptr;
     }
 
     delete backend;

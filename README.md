@@ -4,7 +4,7 @@ Motor + editor de jogos 2D nativo (luta e plataforma) para Windows e Linux, em C
 
 ## Status
 
-Fase 3 — Orange Assets: importacao de imagens (stb_image + OpenCV opcional para formatos extras), fatiamento de spritesheets, trim de transparencias e pack de atlas. Smoke test valida o pipeline completo.
+Fase 4 — Orange Editor: cenario com grid, importacao por drag-and-drop, asset browser com arrastar-para-o-cenario, selecao/mover/rotacionar/escalar sprites e projeto salvo em JSON. Smoke test valida o roundtrip salvar/carregar.
 
 ## Build
 
