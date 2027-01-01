@@ -4,7 +4,7 @@ Motor + editor de jogos 2D nativo (luta e plataforma) para Windows e Linux, em C
 
 ## Status
 
-Fases 1-10 completas. Combat: golpes cuerpo a cuerpo com hitbox na frente da entidade, dano, hitstun, knockback e vida por personagem (tecla J no playtest); vida persistida no JSON. Smoke test valida acertos, miss e roundtrip.
+Fases 1-11 completas. IA basica: entidades com aiControlled aproximam do player e atacam no alcance com cooldown; toggle no painel Personagem e persistencia no JSON. Smoke test valida aproximacao, ataque e roundtrip.
 
 ## Build
 

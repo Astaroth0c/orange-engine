@@ -23,6 +23,7 @@ struct ProjectData {
         std::string animation;
         SpecialMove special;
         int health = 100;
+        bool aiControlled = false;
     };
     std::vector<AssetRecord> assets;
     std::vector<EntityRecord> entities;

@@ -46,6 +46,8 @@ struct Entity {
     float attackTime = -1.0f;
     bool attackHitDone = false;
     float facing = 1.0f;
+    bool aiControlled = false;
+    float aiCooldown = 0.0f;
 };
 
 class Editor {
@@ -74,6 +76,7 @@ public:
     void performAttack(int entityIndex);
     void performPlayerAttack();
     void updateCombat(float dt);
+    void updateAI(float dt);
     void triggerSuperBackground() { fx_.trigger(); }
     void triggerSuperBackgroundEnd() { fx_.triggerEnd(); }
     orange::fx::SuperBackgroundSystem& fx() { return fx_; }
