@@ -36,6 +36,8 @@ public:
     virtual void destroyTexture(TextureHandle texture) = 0;
     virtual void drawTexturedRect(TextureHandle texture, float x, float y, float w, float h,
                                   float u0, float v0, float u1, float v1) = 0;
+    virtual void drawTexturedRectRotated(TextureHandle texture, float cx, float cy, float w, float h,
+                                         float rotationDeg, float u0, float v0, float u1, float v1) = 0;
     virtual void endFrame(GLFWwindow* window) = 0;
     virtual bool hasError() const = 0;
 };

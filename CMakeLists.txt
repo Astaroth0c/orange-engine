@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(OrangeEngine VERSION 0.4.0 LANGUAGES CXX)
+project(OrangeEngine VERSION 0.5.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -23,5 +23,13 @@ foreach(header stb_truetype.h stb_image.h stb_image_write.h)
         )
     endif()
 endforeach()
+
+if(NOT EXISTS ${CMAKE_BINARY_DIR}/deps/nlohmann/json.hpp)
+    execute_process(COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/deps/nlohmann)
+    file(DOWNLOAD
+        https://raw.githubusercontent.com/nlohmann/json/develop/single_include/nlohmann/json.hpp
+        ${CMAKE_BINARY_DIR}/deps/nlohmann/json.hpp
+    )
+endif()
 
 add_subdirectory(src)

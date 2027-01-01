@@ -5,6 +5,7 @@
 #include "render/RenderBackend.hpp"
 #include "render/gl/GLMin.h"
 
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -307,6 +308,33 @@ public:
         if (texture != batchTexture_ && !overlayVertices_.empty()) flushOverlay();
         if (overlayVertices_.empty()) batchTexture_ = texture;
         pushQuad(x, y, w, h, u0, v0, u1, v1, Color{1.0f, 1.0f, 1.0f, 1.0f}, 1.0f);
+    }
+
+    void drawTexturedRectRotated(TextureHandle texture, float cx, float cy, float w, float h,
+                                 float rotationDeg, float u0, float v0, float u1, float v1) override {
+        if (texture != batchTexture_ && !overlayVertices_.empty()) flushOverlay();
+        if (overlayVertices_.empty()) batchTexture_ = texture;
+        const float rad = rotationDeg * 3.14159265f / 180.0f;
+        const float cosValue = std::cos(rad);
+        const float sinValue = std::sin(rad);
+        const float hw = w / 2.0f;
+        const float hh = h / 2.0f;
+        float xs[4];
+        float ys[4];
+        const float localX[4] = {-hw, hw, hw, -hw};
+        const float localY[4] = {-hh, -hh, hh, hh};
+        for (int i = 0; i < 4; ++i) {
+            xs[i] = cx + localX[i] * cosValue - localY[i] * sinValue;
+            ys[i] = cy + localX[i] * sinValue + localY[i] * cosValue;
+        }
+        const float us[4] = {u0, u1, u1, u0};
+        const float vs[4] = {v0, v0, v1, v1};
+        const int order[6] = {0, 1, 2, 0, 2, 3};
+        const Color white{1.0f, 1.0f, 1.0f, 1.0f};
+        for (int i = 0; i < 6; ++i) {
+            const int idx = order[i];
+            pushVertex(xs[idx], ys[idx], us[idx], vs[idx], white, 1.0f);
+        }
     }
 
     void endFrame(GLFWwindow* window) override {

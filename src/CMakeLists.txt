@@ -15,6 +15,11 @@ target_include_directories(orange_assets PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(orange_assets PRIVATE ${CMAKE_BINARY_DIR}/deps)
 target_link_libraries(orange_assets PUBLIC orange_render)
 
+add_library(orange_editor editor/Editor.cpp editor/Project.cpp)
+target_include_directories(orange_editor PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(orange_editor PRIVATE ${CMAKE_BINARY_DIR}/deps)
+target_link_libraries(orange_editor PUBLIC orange_assets orange_ui)
+
 if(ORANGE_WITH_OPENCV)
     find_package(OpenCV REQUIRED COMPONENTS imgcodecs imgproc)
     target_compile_definitions(orange_assets PRIVATE ORANGE_WITH_OPENCV)
@@ -23,4 +28,4 @@ if(ORANGE_WITH_OPENCV)
 endif()
 
 add_executable(orange_engine app/main.cpp)
-target_link_libraries(orange_engine PRIVATE orange_core orange_render orange_ui orange_assets glfw)
+target_link_libraries(orange_engine PRIVATE orange_core orange_render orange_ui orange_assets orange_editor glfw)
