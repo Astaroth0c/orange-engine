@@ -4,7 +4,7 @@ Motor + editor de jogos 2D nativo (luta e plataforma) para Windows e Linux, em C
 
 ## Status
 
-Fases 1-9 completas. Special Triggers: cada personagem (entity) tem SpecialMove proprio (clip do golpe, triggerTime, clip de fundo, freeze) com gatilho automatico no playtest quando a animacao especial alcanca o tempo de disparo; painel Personagem por entidade e persistencia no JSON.
+Fases 1-10 completas. Combat: golpes cuerpo a cuerpo com hitbox na frente da entidade, dano, hitstun, knockback e vida por personagem (tecla J no playtest); vida persistida no JSON. Smoke test valida acertos, miss e roundtrip.
 
 ## Build
 

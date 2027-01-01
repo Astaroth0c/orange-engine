@@ -41,6 +41,11 @@ struct Entity {
     float animTime = 0.0f;
     SpecialMove special;
     bool specialTriggered = false;
+    int health = 100;
+    float hitstunTime = 0.0f;
+    float attackTime = -1.0f;
+    bool attackHitDone = false;
+    float facing = 1.0f;
 };
 
 class Editor {
@@ -66,6 +71,9 @@ public:
     void stopPlaytest();
     void updatePlaytest(float dt, float moveDir, bool jump);
     void setAudioEngine(orange::audio::IAudioEngine* audio) { audio_ = audio; }
+    void performAttack(int entityIndex);
+    void performPlayerAttack();
+    void updateCombat(float dt);
     void triggerSuperBackground() { fx_.trigger(); }
     void triggerSuperBackgroundEnd() { fx_.triggerEnd(); }
     orange::fx::SuperBackgroundSystem& fx() { return fx_; }

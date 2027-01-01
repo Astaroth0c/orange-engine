@@ -35,6 +35,7 @@ void keyCallback(GLFWwindow*, int key, int, int action, int) {
     if (action != GLFW_PRESS || gEditor == nullptr) return;
     if (gEditor->playMode()) {
         if (key == GLFW_KEY_SPACE) gJumpQueued = true;
+        if (key == GLFW_KEY_J) gEditor->performPlayerAttack();
         return;
     }
     using orange::editor::EditorAction;
@@ -335,6 +336,65 @@ bool runAudioPipeline() {
     return ok;
 }
 
+bool runCombatPipeline(orange::render::IRenderBackend* backend, orange::ui::UI& ui) {
+    using namespace orange::assets;
+
+    Image img;
+    img.width = 32;
+    img.height = 32;
+    img.rgba.assign(32 * 32 * 4, 0);
+    for (int i = 0; i < 32 * 32; ++i) {
+        img.rgba[i * 4 + 2] = 255;
+        img.rgba[i * 4 + 3] = 255;
+    }
+    const std::string imgPath = "smoke_combat_asset.png";
+    const std::string projectPath = "smoke_combat_project.orangeproject";
+    if (!savePNG(imgPath, img)) return false;
+
+    bool ok = false;
+    {
+        orange::editor::Editor editor(backend, &ui);
+        if (editor.importAsset(imgPath) && !editor.assets().empty()) {
+            const std::string name = editor.assets().back().name;
+            editor.spawnEntity(name, 600.0f, 600.0f);
+            editor.spawnEntity(name, 660.0f, 600.0f);
+            editor.spawnEntity(name, 1000.0f, 600.0f);
+            editor.entities()[0].facing = 1.0f;
+            editor.startPlaytest(1280, 720);
+
+            editor.performAttack(0);
+            editor.updateCombat(0.15f);
+            ok = editor.entities()[1].health == 90 && editor.entities()[1].hitstunTime > 0.0f;
+            ok = ok && editor.entities()[2].health == 100;
+
+            editor.updateCombat(0.2f);
+            editor.entities()[1].x = 660.0f;
+            editor.performAttack(0);
+            editor.updateCombat(0.15f);
+            ok = ok && editor.entities()[1].health == 80;
+            ok = ok && editor.entities()[2].health == 100;
+
+            if (ok && editor.saveProject(projectPath)) {
+                orange::editor::Editor loaded(backend, &ui);
+                if (loaded.loadProject(projectPath)) {
+                    ok = loaded.entities().size() == 3 && loaded.entities()[1].health == 80;
+                } else {
+                    ok = false;
+                }
+            } else {
+                ok = false;
+            }
+        }
+    }
+
+    std::remove(imgPath.c_str());
+    std::remove(projectPath.c_str());
+    std::remove((projectPath + ".bak").c_str());
+    orange::log(ok ? orange::LogLevel::Info : orange::LogLevel::Error,
+                ok ? "Combat pipeline OK" : "Combat pipeline FAILED");
+    return ok;
+}
+
 bool runSpecialPipeline(orange::render::IRenderBackend* backend, orange::ui::UI& ui,
                         GLFWwindow* window) {
     using namespace orange::assets;
@@ -626,7 +686,7 @@ bool runPhysicsPipeline(orange::render::IRenderBackend* backend, orange::ui::UI&
 int main(int argc, char** argv) {
     const bool smokeTest = argc > 1 && std::strcmp(argv[1], "--smoke-test") == 0;
 
-    orange::log(orange::LogLevel::Info, "Orange Engine 0.11.0 (Special Triggers)");
+    orange::log(orange::LogLevel::Info, "Orange Engine 0.12.0 (Combat)");
 
     if (glfwInit() != GLFW_TRUE) {
         orange::log(orange::LogLevel::Error, "Failed to initialize glfw");
@@ -705,7 +765,8 @@ int main(int argc, char** argv) {
             const bool updaterOk = runUpdaterPipeline();
             const bool fxOk = runFxPipeline(backend, ui, window);
             const bool specialOk = runSpecialPipeline(backend, ui, window);
-            const bool ok = assetsOk && editorOk && animationOk && physicsOk && audioOk && updaterOk && fxOk && specialOk && !backend->hasError();
+            const bool combatOk = runCombatPipeline(backend, ui);
+            const bool ok = assetsOk && editorOk && animationOk && physicsOk && audioOk && updaterOk && fxOk && specialOk && combatOk && !backend->hasError();
             orange::log(ok ? orange::LogLevel::Info : orange::LogLevel::Error,
                         ok ? "SMOKE TEST OK" : "SMOKE TEST FAILED");
             exitCode = ok ? 0 : 1;
@@ -736,6 +797,7 @@ int main(int argc, char** argv) {
                         glfwGetKey(window, GLFW_KEY_RIGHT) == GLFW_PRESS) moveDir += 1.0f;
                     editor.updatePlaytest(dt, moveDir, gJumpQueued);
                     gJumpQueued = false;
+                    editor.updateCombat(dt);
                 } else if (!gDroppedFiles.empty()) {
                     editor.handleFilesDropped(gDroppedFiles, mouse.x, mouse.y);
                     gDroppedFiles.clear();

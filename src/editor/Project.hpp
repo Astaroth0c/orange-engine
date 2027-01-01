@@ -22,6 +22,7 @@ struct ProjectData {
         float scale = 1.0f;
         std::string animation;
         SpecialMove special;
+        int health = 100;
     };
     std::vector<AssetRecord> assets;
     std::vector<EntityRecord> entities;
