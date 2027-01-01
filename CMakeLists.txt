@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(OrangeEngine VERSION 0.7.0 LANGUAGES CXX)
+project(OrangeEngine VERSION 0.8.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -29,6 +29,13 @@ if(NOT EXISTS ${CMAKE_BINARY_DIR}/deps/nlohmann/json.hpp)
     file(DOWNLOAD
         https://raw.githubusercontent.com/nlohmann/json/develop/single_include/nlohmann/json.hpp
         ${CMAKE_BINARY_DIR}/deps/nlohmann/json.hpp
+    )
+endif()
+
+if(NOT EXISTS ${CMAKE_BINARY_DIR}/deps/miniaudio.h)
+    file(DOWNLOAD
+        https://raw.githubusercontent.com/mackron/miniaudio/master/miniaudio.h
+        ${CMAKE_BINARY_DIR}/deps/miniaudio.h
     )
 endif()
 

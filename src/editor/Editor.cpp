@@ -4,6 +4,7 @@
 #include "editor/Project.hpp"
 
 #include <algorithm>
+#include <fstream>
 
 namespace orange::editor {
 
@@ -51,6 +52,23 @@ void Editor::clearAll() {
     selectedClip_ = -1;
 }
 
+void Editor::playSound(const std::string& name) {
+    if (audio_ == nullptr) return;
+    orange::audio::SoundHandle handle = 0;
+    const auto it = sounds_.find(name);
+    if (it != sounds_.end()) {
+        handle = it->second;
+    } else {
+        const std::string path = "sounds/" + name + ".wav";
+        std::ifstream file(path, std::ios::binary);
+        if (!file.good()) return;
+        handle = audio_->loadSound(path);
+        if (handle == 0) return;
+        sounds_[name] = handle;
+    }
+    audio_->playSound(handle, 0.6f);
+}
+
 bool Editor::importAsset(const std::string& filePath) {
     orange::assets::Image image;
     std::string error;
@@ -78,6 +96,7 @@ bool Editor::importAsset(const std::string& filePath) {
     }
     assets_.push_back(AssetEntry{unique, filePath, image.width, image.height, texture});
     statusMessage_ = "Asset importado: " + unique;
+    playSound("import");
     return true;
 }
 
@@ -283,6 +302,7 @@ void Editor::buildUI(const orange::ui::MouseState& mouse, int width, int height)
     ui_->rectangle(ar.x, ar.y, ar.w, 24.0f, titleBg);
     ui_->text(ar.x + 8.0f, ar.y + 2.0f, "Animacao", 0.6f);
     if (ui_->button("newclip", "Novo clip (32px)", ar.x + 8.0f, ar.y + 32.0f, ar.w - 16.0f, 32.0f)) {
+        playSound("click");
         createClipFromAsset();
     }
     float clipY = ar.y + 72.0f;
@@ -296,6 +316,7 @@ void Editor::buildUI(const orange::ui::MouseState& mouse, int width, int height)
         clipY += 26.0f;
     }
     if (ui_->button("animar", "Animar entidad.", ar.x + 8.0f, clipY + 6.0f, ar.w - 16.0f, 32.0f)) {
+        playSound("click");
         if (selected_ >= 0 && selected_ < (int)entities_.size() &&
             selectedClip_ >= 0 && selectedClip_ < (int)animations_.size()) {
             entities_[selected_].animation = animations_[selectedClip_].name;
@@ -326,13 +347,16 @@ void Editor::buildUI(const orange::ui::MouseState& mouse, int width, int height)
     ui_->rectangle(projectRect_.x, projectRect_.y, projectRect_.w, 24.0f, titleBg);
     ui_->text(projectRect_.x + 8.0f, projectRect_.y + 2.0f, "Projeto", 0.6f);
     if (ui_->button("save", "Salvar", projectRect_.x + 8.0f, projectRect_.y + 32.0f, 104.0f, 32.0f)) {
+        playSound("click");
         saveProject(projectPath_);
     }
     if (ui_->button("open", "Abrir", projectRect_.x + 120.0f, projectRect_.y + 32.0f, 104.0f, 32.0f)) {
+        playSound("click");
         loadProject(projectPath_);
     }
     if (ui_->button(playMode_ ? "stop" : "play", playMode_ ? "Stop" : "Playtest",
                     projectRect_.x + 8.0f, projectRect_.y + 72.0f, projectRect_.w - 16.0f, 32.0f)) {
+        playSound("click");
         if (playMode_) {
             stopPlaytest();
         } else {
@@ -421,7 +445,11 @@ void Editor::stopPlaytest() {
 void Editor::updatePlaytest(float dt, float moveDir, bool jump) {
     if (!playMode_ || world_ == nullptr || controller_ == nullptr) return;
     controller_->move(moveDir);
-    if (jump) controller_->jump();
+    if (jump) {
+        const bool wasGrounded = world_->getBody(playerBodyId_).grounded;
+        controller_->jump();
+        if (wasGrounded && !world_->getBody(playerBodyId_).grounded) playSound("jump");
+    }
     world_->step(dt);
     orange::physics::Body& body = world_->getBody(playerBodyId_);
     entities_[playerEntity_].x = body.position.x;
