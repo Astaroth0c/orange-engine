@@ -4,6 +4,7 @@
 #include "assets/Atlas.hpp"
 #include "assets/Image.hpp"
 #include "assets/Sprite.hpp"
+#include "audio/Audio.hpp"
 #include "core/Log.hpp"
 #include "editor/Editor.hpp"
 #include "physics/CharacterController.hpp"
@@ -11,6 +12,7 @@
 #include "render/RenderBackend.hpp"
 #include "ui/UI.hpp"
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -253,6 +255,84 @@ bool runAnimationPipeline(orange::render::IRenderBackend* backend, orange::ui::U
 
 }
 
+bool writeTestWav(const std::string& path) {
+    const int sampleRate = 22050;
+    const int numSamples = 2205;
+    std::vector<unsigned char> pcm;
+    for (int i = 0; i < numSamples; ++i) {
+        const double t = (double)i / (double)sampleRate;
+        const short sample = (short)(std::sin(2.0 * 3.14159265 * 440.0 * t) * 12000.0);
+        pcm.push_back((unsigned char)(sample & 0xFF));
+        pcm.push_back((unsigned char)((sample >> 8) & 0xFF));
+    }
+    std::vector<unsigned char> wav;
+    auto append16 = [&wav](unsigned short value) {
+        wav.push_back((unsigned char)(value & 0xFF));
+        wav.push_back((unsigned char)((value >> 8) & 0xFF));
+    };
+    auto append32 = [&wav](unsigned int value) {
+        wav.push_back((unsigned char)(value & 0xFF));
+        wav.push_back((unsigned char)((value >> 8) & 0xFF));
+        wav.push_back((unsigned char)((value >> 16) & 0xFF));
+        wav.push_back((unsigned char)((value >> 24) & 0xFF));
+    };
+    auto appendText = [&wav](const char* text) {
+        for (const char* p = text; *p != '\0'; ++p) wav.push_back((unsigned char)*p);
+    };
+    appendText("RIFF");
+    append32((unsigned int)(36 + pcm.size()));
+    appendText("WAVE");
+    appendText("fmt ");
+    append32(16);
+    append16(1);
+    append16(1);
+    append32((unsigned int)sampleRate);
+    append32((unsigned int)(sampleRate * 2));
+    append16(2);
+    append16(16);
+    appendText("data");
+    append32((unsigned int)pcm.size());
+    wav.insert(wav.end(), pcm.begin(), pcm.end());
+    std::ofstream file(path, std::ios::binary);
+    if (!file) return false;
+    file.write(reinterpret_cast<const char*>(wav.data()), (std::streamsize)wav.size());
+    return file.good();
+}
+
+bool runAudioPipeline() {
+    const std::string wavPath = "smoke_tone.wav";
+    if (!writeTestWav(wavPath)) return false;
+    bool ok = true;
+
+    float duration = 0.0f;
+    std::string error;
+    if (!orange::audio::probeAudioFile(wavPath, duration, error) || duration <= 0.0f) {
+        orange::log(orange::LogLevel::Error, "Audio pipeline: falha na decodificacao: " + error);
+        ok = false;
+    }
+
+    orange::audio::IAudioEngine* engine = orange::audio::createAudioEngine();
+    std::string engineError;
+    if (engine->initialize(engineError)) {
+        const orange::audio::SoundHandle sound = engine->loadSound(wavPath);
+        ok = ok && sound != 0;
+        if (sound != 0) {
+            engine->playSound(sound, 0.5f);
+            engine->setMasterVolume(0.8f);
+        }
+        engine->shutdown();
+        orange::log(orange::LogLevel::Info, "Audio playback testado");
+    } else {
+        orange::log(orange::LogLevel::Warning, "Sem device de audio; playback pulado: " + engineError);
+    }
+    delete engine;
+    std::remove(wavPath.c_str());
+
+    orange::log(ok ? orange::LogLevel::Info : orange::LogLevel::Error,
+                ok ? "Audio pipeline OK" : "Audio pipeline FAILED");
+    return ok;
+}
+
 bool runPhysicsPipeline(orange::render::IRenderBackend* backend, orange::ui::UI& ui,
                         GLFWwindow* window) {
     using namespace orange::physics;
@@ -324,7 +404,7 @@ bool runPhysicsPipeline(orange::render::IRenderBackend* backend, orange::ui::UI&
 int main(int argc, char** argv) {
     const bool smokeTest = argc > 1 && std::strcmp(argv[1], "--smoke-test") == 0;
 
-    orange::log(orange::LogLevel::Info, "Orange Engine 0.7.0 (Fase 6)");
+    orange::log(orange::LogLevel::Info, "Orange Engine 0.8.0 (Fase 7)");
 
     if (glfwInit() != GLFW_TRUE) {
         orange::log(orange::LogLevel::Error, "Failed to initialize glfw");
@@ -356,6 +436,15 @@ int main(int argc, char** argv) {
     }
     orange::log(orange::LogLevel::Info, std::string("Render backend: ") + backend->name());
 
+    orange::audio::IAudioEngine* audio = orange::audio::createAudioEngine();
+    std::string audioError;
+    const bool audioReady = audio->initialize(audioError);
+    if (audioReady) {
+        orange::log(orange::LogLevel::Info, "Audio inicializado");
+    } else {
+        orange::log(orange::LogLevel::Warning, "Audio indisponivel: " + audioError);
+    }
+
     int exitCode = 0;
     {
         orange::ui::UI ui(backend);
@@ -367,6 +456,7 @@ int main(int argc, char** argv) {
         }
 
         orange::editor::Editor editor(backend, &ui);
+        editor.setAudioEngine(audioReady ? audio : nullptr);
         gEditor = &editor;
         if (fileExists("meu_projeto.orangeproject")) {
             editor.loadProject("meu_projeto.orangeproject");
@@ -389,7 +479,8 @@ int main(int argc, char** argv) {
             const bool editorOk = runEditorPipeline(backend, ui, window);
             const bool animationOk = runAnimationPipeline(backend, ui, window);
             const bool physicsOk = runPhysicsPipeline(backend, ui, window);
-            const bool ok = assetsOk && editorOk && animationOk && physicsOk && !backend->hasError();
+            const bool audioOk = runAudioPipeline();
+            const bool ok = assetsOk && editorOk && animationOk && physicsOk && audioOk && !backend->hasError();
             orange::log(ok ? orange::LogLevel::Info : orange::LogLevel::Error,
                         ok ? "SMOKE TEST OK" : "SMOKE TEST FAILED");
             exitCode = ok ? 0 : 1;
@@ -430,6 +521,8 @@ int main(int argc, char** argv) {
         gEditor = nullptr;
     }
 
+    audio->shutdown();
+    delete audio;
     delete backend;
     glfwDestroyWindow(window);
     glfwTerminate();

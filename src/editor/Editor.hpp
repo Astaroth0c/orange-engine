@@ -1,11 +1,13 @@
 #pragma once
 
 #include "animation/Animation.hpp"
+#include "audio/Audio.hpp"
 #include "physics/CharacterController.hpp"
 #include "physics/Physics.hpp"
 #include "render/RenderBackend.hpp"
 #include "ui/UI.hpp"
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -59,6 +61,7 @@ public:
     void startPlaytest(int width, int height);
     void stopPlaytest();
     void updatePlaytest(float dt, float moveDir, bool jump);
+    void setAudioEngine(orange::audio::IAudioEngine* audio) { audio_ = audio; }
 
     std::vector<Entity>& entities() { return entities_; }
     const std::vector<Entity>& entities() const { return entities_; }
@@ -69,11 +72,14 @@ private:
     AssetEntry* findAsset(const std::string& name);
     orange::animation::AnimationClip* findClip(const std::string& name);
     void clearAll();
+    void playSound(const std::string& name);
     void drawEntityFrame(AssetEntry* asset, const orange::animation::AnimFrame& frame,
                          const Entity& entity);
 
     orange::render::IRenderBackend* backend_;
     orange::ui::UI* ui_;
+    orange::audio::IAudioEngine* audio_ = nullptr;
+    std::map<std::string, orange::audio::SoundHandle> sounds_;
     std::vector<AssetEntry> assets_;
     std::vector<Entity> entities_;
     std::vector<orange::animation::AnimationClip> animations_;

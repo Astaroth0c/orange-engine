@@ -4,7 +4,7 @@ Motor + editor de jogos 2D nativo (luta e plataforma) para Windows e Linux, em C
 
 ## Status
 
-Fase 6 — Orange Physics: fisica 2D propria atras de IPhysicsWorld (corpos dynamic/kinematic/static, colliders AABB/circulo, gravidade, impulse solver com restitution/friction) + character controller (mover/pular) e playtest no editor. Smoke test valida queda/colisao com chaõ e pulo.
+Fase 7 — Orange Audio: IAudioEngine + miniaudio (samples, volume master), hooks de som no editor (click, import, jump) com arquivos em sounds/. Smoke test valida decodificacao de WAV gerado e playback quando ha device.
 
 ## Build
 
