@@ -1,6 +1,7 @@
 #pragma once
 
 #include "animation/Animation.hpp"
+#include "editor/SpecialMove.hpp"
 #include "fx/FX.hpp"
 
 #include <string>
@@ -20,6 +21,7 @@ struct ProjectData {
         float rotation = 0.0f;
         float scale = 1.0f;
         std::string animation;
+        SpecialMove special;
     };
     std::vector<AssetRecord> assets;
     std::vector<EntityRecord> entities;

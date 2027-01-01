@@ -2,6 +2,7 @@
 
 #include "animation/Animation.hpp"
 #include "audio/Audio.hpp"
+#include "editor/SpecialMove.hpp"
 #include "fx/FX.hpp"
 #include "physics/CharacterController.hpp"
 #include "physics/Physics.hpp"
@@ -38,6 +39,8 @@ struct Entity {
     float scale = 1.0f;
     std::string animation;
     float animTime = 0.0f;
+    SpecialMove special;
+    bool specialTriggered = false;
 };
 
 class Editor {
@@ -78,6 +81,7 @@ private:
     orange::animation::AnimationClip* findClip(const std::string& name);
     void clearAll();
     void playSound(const std::string& name);
+    void checkSpecialTrigger(Entity& e);
     void drawEntityFrame(AssetEntry* asset, const orange::animation::AnimFrame& frame,
                          const Entity& entity);
 
@@ -108,6 +112,7 @@ private:
     orange::ui::Rect browserRect_{16.0f, 16.0f, 240.0f, 300.0f};
     orange::ui::Rect animationRect_{268.0f, 16.0f, 240.0f, 300.0f};
     orange::ui::Rect superBgRect_{520.0f, 16.0f, 240.0f, 300.0f};
+    orange::ui::Rect characterRect_{772.0f, 16.0f, 240.0f, 420.0f};
     orange::ui::Rect projectRect_{16.0f, 328.0f, 240.0f, 200.0f};
     std::string projectPath_ = "meu_projeto.orangeproject";
     std::string statusMessage_;

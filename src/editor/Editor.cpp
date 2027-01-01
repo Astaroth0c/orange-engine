@@ -140,7 +140,7 @@ bool Editor::saveProject(const std::string& path) {
     ProjectData data;
     for (const AssetEntry& a : assets_) data.assets.push_back(ProjectData::AssetRecord{a.name, a.path});
     for (const Entity& e : entities_) {
-        data.entities.push_back(ProjectData::EntityRecord{e.asset, e.x, e.y, e.rotation, e.scale, e.animation});
+        data.entities.push_back(ProjectData::EntityRecord{e.asset, e.x, e.y, e.rotation, e.scale, e.animation, e.special});
     }
     data.animations = animations_;
     data.superBackground.clip = fx_.clipName();
@@ -180,6 +180,8 @@ bool Editor::loadProject(const std::string& path) {
         entity.rotation = e.rotation;
         entity.scale = e.scale;
         entity.animation = e.animation;
+        entity.special = e.special;
+        entity.specialTriggered = false;
     }
     projectPath_ = path;
     statusMessage_ = "Projeto carregado: " + path;
@@ -191,6 +193,20 @@ void Editor::handleFilesDropped(const std::vector<std::string>& files, float x, 
         const bool overBrowser = orange::ui::contains(browserRect_, x, y);
         if (!importAsset(file)) continue;
         if (!overBrowser) spawnEntity(assets_.back().name, x, y);
+    }
+}
+
+void Editor::checkSpecialTrigger(Entity& e) {
+    if (e.special.animation.empty()) return;
+    if (e.animation != e.special.animation) {
+        e.specialTriggered = false;
+        return;
+    }
+    if (!e.specialTriggered && e.animTime >= e.special.triggerTime) {
+        e.specialTriggered = true;
+        fx_.setClip(e.special.backgroundClip);
+        fx_.setFreezeDuration(e.special.freezeDuration);
+        fx_.trigger();
     }
 }
 
@@ -266,6 +282,7 @@ void Editor::renderScene(int width, int height, float dt) {
                 e.animTime += entityDt;
                 const int index = orange::animation::sampleClip(*clip, e.animTime);
                 if (index >= 0) drawEntityFrame(asset, clip->frames[index], e);
+                if (playMode_ && !fx_.freezeActive()) checkSpecialTrigger(e);
                 continue;
             }
         }
@@ -406,6 +423,67 @@ void Editor::buildUI(const orange::ui::MouseState& mouse, int width, int height)
         fx_.trigger();
     }
 
+    const orange::ui::Rect& cr = characterRect_;
+    ui_->rectangle(cr.x, cr.y, cr.w, cr.h, panelBg);
+    ui_->rectangle(cr.x, cr.y, cr.w, 24.0f, titleBg);
+    ui_->text(cr.x + 8.0f, cr.y + 2.0f, "Personagem", 0.6f);
+    if (selected_ < 0 || selected_ >= (int)entities_.size()) {
+        ui_->text(cr.x + 8.0f, cr.y + 32.0f, "Selecione uma entidad", 0.5f);
+    } else {
+        Entity& e = entities_[selected_];
+        ui_->text(cr.x + 8.0f, cr.y + 32.0f, "Golpe especial:", 0.5f);
+        float cy = cr.y + 52.0f;
+        for (int i = 0; i < (int)animations_.size() && i < 4; ++i) {
+            const orange::ui::Rect row{cr.x + 8.0f, cy, cr.w - 16.0f, 20.0f};
+            const bool hover = orange::ui::contains(row, mouse.x, mouse.y);
+            if (hover) ui_->rectangle(row.x, row.y, row.w, row.h, rowHover);
+            if (animations_[i].name == e.special.animation) ui_->rectangle(row.x, row.y, row.w, row.h, rowSelected);
+            ui_->text(row.x + 4.0f, row.y + 2.0f, animations_[i].name, 0.5f);
+            if (hover && mouse.leftPressed) e.special.animation = animations_[i].name;
+            cy += 24.0f;
+        }
+        if (ui_->button("sp.clear", "Limpar especial", cr.x + 8.0f, cy + 2.0f, cr.w - 16.0f, 28.0f)) {
+            e.special.animation = "";
+            e.specialTriggered = false;
+        }
+        cy += 34.0f;
+        char triggerBuffer[32];
+        std::snprintf(triggerBuffer, sizeof(triggerBuffer), "Trigger: %.1fs", e.special.triggerTime);
+        ui_->text(cr.x + 8.0f, cy + 4.0f, triggerBuffer, 0.5f);
+        if (ui_->button("sp.tminus", "-", cr.x + 8.0f, cy + 24.0f, 32.0f, 28.0f)) {
+            float t = e.special.triggerTime - 0.1f;
+            if (t < 0.0f) t = 0.0f;
+            e.special.triggerTime = t;
+        }
+        if (ui_->button("sp.tplus", "+", cr.x + 44.0f, cy + 24.0f, 32.0f, 28.0f)) {
+            float t = e.special.triggerTime + 0.1f;
+            if (t > 5.0f) t = 5.0f;
+            e.special.triggerTime = t;
+        }
+        if (ui_->button("sp.fminus", "BG -", cr.x + 84.0f, cy + 24.0f, 64.0f, 28.0f)) {
+            float d = e.special.freezeDuration - 0.1f;
+            if (d < 0.1f) d = 0.1f;
+            e.special.freezeDuration = d;
+        }
+        if (ui_->button("sp.fplus", "BG +", cr.x + 152.0f, cy + 24.0f, 64.0f, 28.0f)) {
+            float d = e.special.freezeDuration + 0.1f;
+            if (d > 3.0f) d = 3.0f;
+            e.special.freezeDuration = d;
+        }
+        cy += 58.0f;
+        ui_->text(cr.x + 8.0f, cy + 4.0f, "Fundo do especial:", 0.5f);
+        cy += 24.0f;
+        for (int i = 0; i < (int)animations_.size() && i < 4; ++i) {
+            const orange::ui::Rect row{cr.x + 8.0f, cy, cr.w - 16.0f, 20.0f};
+            const bool hover = orange::ui::contains(row, mouse.x, mouse.y);
+            if (hover) ui_->rectangle(row.x, row.y, row.w, row.h, rowHover);
+            if (animations_[i].name == e.special.backgroundClip) ui_->rectangle(row.x, row.y, row.w, row.h, rowSelected);
+            ui_->text(row.x + 4.0f, row.y + 2.0f, animations_[i].name, 0.5f);
+            if (hover && mouse.leftPressed) e.special.backgroundClip = animations_[i].name;
+            cy += 24.0f;
+        }
+    }
+
     ui_->rectangle(projectRect_.x, projectRect_.y, projectRect_.w, projectRect_.h, panelBg);
     ui_->rectangle(projectRect_.x, projectRect_.y, projectRect_.w, 24.0f, titleBg);
     ui_->text(projectRect_.x + 8.0f, projectRect_.y + 2.0f, "Projeto", 0.6f);
@@ -434,7 +512,8 @@ void Editor::buildUI(const orange::ui::MouseState& mouse, int width, int height)
     const bool overPanels = orange::ui::contains(browserRect_, mouse.x, mouse.y) ||
                             orange::ui::contains(projectRect_, mouse.x, mouse.y) ||
                             orange::ui::contains(animationRect_, mouse.x, mouse.y) ||
-                            orange::ui::contains(superBgRect_, mouse.x, mouse.y);
+                            orange::ui::contains(superBgRect_, mouse.x, mouse.y) ||
+                            orange::ui::contains(characterRect_, mouse.x, mouse.y);
     if (mouse.leftPressed && !overPanels && !draggingFromBrowser_ && !playMode_) {
         selected_ = -1;
         for (int i = (int)entities_.size() - 1; i >= 0; --i) {
