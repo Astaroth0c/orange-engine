@@ -19,7 +19,7 @@ jobs:
           sudo apt-get install -y libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libopencv-dev rpm
       - name: Install Inno Setup (Windows)
         if: runner.os == 'Windows'
-        run: winget install -e --id InnoSetup.InnoSetup
+        run: winget install -e --id InnoSetup.InnoSetup --accept-package-agreements --accept-source-agreements
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release ${{ runner.os == 'Linux' && '-DORANGE_WITH_OPENCV=ON' || '' }}
       - name: Build
@@ -33,9 +33,10 @@ jobs:
           dpkg-deb --build package dist/orange-engine.deb
       - name: Package installer (Windows)
         if: runner.os == 'Windows'
+        shell: pwsh
         run: |
           mkdir dist
-          iscc packaging/orange_engine.iss
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" packaging/orange_engine.iss
           move orange-engine-setup.exe dist\
       - name: Generate manifest
         shell: bash
