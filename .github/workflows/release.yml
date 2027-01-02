@@ -3,10 +3,17 @@ name: release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag da release (ex: v0.13.0)'
+        required: true
+        default: 'v0.13.0'
 
 jobs:
   installers:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
@@ -19,7 +26,7 @@ jobs:
           sudo apt-get install -y libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libopencv-dev rpm
       - name: Install Inno Setup (Windows)
         if: runner.os == 'Windows'
-        run: winget install -e --id InnoSetup.InnoSetup --accept-package-agreements --accept-source-agreements
+        run: choco install innosetup -y --no-progress
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release ${{ runner.os == 'Linux' && '-DORANGE_WITH_OPENCV=ON' || '' }}
       - name: Build
@@ -40,16 +47,19 @@ jobs:
           move orange-engine-setup.exe dist\
       - name: Generate manifest
         shell: bash
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
+          VERSION="${RELEASE_TAG#v}"
           if [ "${{ runner.os }}" == "Linux" ]; then
             FILE="dist/orange-engine.deb"
           else
             FILE="dist/orange-engine-setup.exe"
           fi
           HASH=$(sha256sum "$FILE" | cut -d' ' -f1)
-          printf '{"version":"%s","url":"https://github.com/Astaroth0c/orange-engine/releases/download/%s/%s","sha256":"%s"}' "$VERSION" "$GITHUB_REF_NAME" "$(basename "$FILE")" "$HASH" > dist/release.json
+          printf '{"version":"%s","url":"https://github.com/Astaroth0c/orange-engine/releases/download/%s/%s","sha256":"%s"}' "$VERSION" "$RELEASE_TAG" "$(basename "$FILE")" "$HASH" > dist/release.json
       - name: Upload release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
           files: dist/*
