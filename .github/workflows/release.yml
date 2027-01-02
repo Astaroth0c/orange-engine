@@ -47,7 +47,7 @@ jobs:
         run: |
           mkdir dist
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" packaging/orange_engine.iss
-          move orange-engine-setup.exe dist\
+          move packaging\orange-engine-setup.exe dist\
       - name: Generate manifest
         shell: bash
         env:
@@ -56,11 +56,13 @@ jobs:
           VERSION="${RELEASE_TAG#v}"
           if [ "${{ runner.os }}" == "Linux" ]; then
             FILE="dist/orange-engine.deb"
+            MANIFEST="dist/release-linux.json"
           else
             FILE="dist/orange-engine-setup.exe"
+            MANIFEST="dist/release-windows.json"
           fi
           HASH=$(sha256sum "$FILE" | cut -d' ' -f1)
-          printf '{"version":"%s","url":"https://github.com/Astaroth0c/orange-engine/releases/download/%s/%s","sha256":"%s"}' "$VERSION" "$RELEASE_TAG" "$(basename "$FILE")" "$HASH" > dist/release.json
+          printf '{"version":"%s","url":"https://github.com/Astaroth0c/orange-engine/releases/download/%s/%s","sha256":"%s"}' "$VERSION" "$RELEASE_TAG" "$(basename "$FILE")" "$HASH" > "$MANIFEST"
       - name: Upload release
         uses: softprops/action-gh-release@v2
         with:
