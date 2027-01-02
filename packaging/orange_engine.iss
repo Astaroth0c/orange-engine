@@ -1,6 +1,6 @@
 [Setup]
 AppName=Orange Engine
-AppVersion=0.13.0
+AppVersion=0.13.1
 DefaultDirName={autopf}\OrangeEngine
 OutputDir=.
 OutputBaseFilename=orange-engine-setup
